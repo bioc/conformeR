@@ -4,30 +4,48 @@
 \alias{plotter_conformal_selection}
 \title{Plot conformal selection results on the LEMUR embedding}
 \usage{
-plotter_conformal_selection(conformer_output, genes_to_plot)
+plotter_conformal_selection(
+  conformer_output,
+  genes_to_plot,
+  min_cells_contour = 30
+)
 }
 \arguments{
-\item{conformer_output}{A list returned by \code{conformeR},
-containing the LEMUR fit, LEMUR neighborhoods, and conformal results.}
+\item{conformer_output}{A \code{SingleCellExperiment} returned by
+\code{\link{conformeR}} with \code{"conf_selection"} in \code{what}.
+Only the test cells (\code{conformeR_split == "test"}) are plotted.}
 
-\item{genes_to_plot}{Character vector specifying the genes to plot.}
+\item{genes_to_plot}{Character vector specifying the genes to plot. They
+must be among the \code{genes_of_interest} passed to \code{conformeR()}.}
+
+\item{min_cells_contour}{Minimum number of selected cells for a gene
+before density contours are drawn (default 30). Use \code{Inf} to never
+draw contours.}
 }
 \value{
 A single combined \code{ggplot}/\code{cowplot} object showing
 differential expression and conformal selection results for all
 requested genes on the aligned LEMUR UMAP embedding, with one shared
-"Conformal selection" legend for the green contours below the grid of
-gene panels (instead of one legend per gene).
+"Conformal selection" legend below the grid of gene panels.
 }
 \description{
 Visualizes gene-level differential expression and conformal selection
-results on the aligned LEMUR UMAP embedding. For each selected gene,
-cells are shown according to their LEMUR neighborhood membership and
-conformal selection status (density contours).
+results on the aligned LEMUR UMAP embedding. For each gene, the cells of
+the LEMUR neighborhood are colored by their predicted differential
+expression, and every conformally selected cell is circled in green. When
+a gene has at least \code{min_cells_contour} selected cells, density
+contours of the selected cells are added to show where they concentrate.
+The number of selected cells is given in each panel title.
+}
+\details{
+Density contours are normalized to their maximum, so they look the same
+whether they summarise six cells or six hundred. They are therefore only
+drawn for genes with enough selected cells; below that threshold the
+individual cells are shown instead.
 }
 \examples{
 data("sce_reduced")
-out_conformer <- conformeR(sce_reduced,
+sce_conformer <- conformeR(sce_reduced,
     design_lemur = ~ patient_id + condition,
     contrast_column = "condition",
     n_embedding = 15,
@@ -36,7 +54,7 @@ out_conformer <- conformeR(sce_reduced,
         "ENSG00000163734"
     )
 )
-plotter_conformal_selection(out_conformer,
+plotter_conformal_selection(sce_conformer,
     genes_to_plot = c(
         "ENSG00000163453",
         "ENSG00000163734"

@@ -8,8 +8,10 @@
 #'
 #' @return list with original sce, proper training, calibration, and test sets
 #' @noRd
-data_processing <- function(sce, strat_by,
-    size_train = 0.3, size_cal = 0.25) {
+data_processing <- function(
+    sce, strat_by,
+    size_train = 0.3, size_cal = 0.25
+) {
     check_arg(
         methods::is(sce, "SingleCellExperiment"),
         "`sce` must be a SingleCellExperiment."

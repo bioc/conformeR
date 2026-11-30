@@ -2,13 +2,15 @@
 #' Source:
 #' https://github.com/const-ae/lemur-Paper/blob/master/notebooks/util.R
 #' @noRd
-.small_axis <- function(label = NULL,
+.small_axis <- function(
+    label = NULL,
     fontsize = 7,
     arrow_length = 10,
     label_offset = 1,
     fix_coord = TRUE,
     remove_axes = TRUE,
-    units = "mm", ...) {
+    units = "mm", ...
+) {
     coord <- if (fix_coord) {
         ggplot2::coord_fixed(clip = "off", ...)
     } else {
@@ -62,12 +64,13 @@
 #' Inspired from:
 #' https://github.com/const-ae/lemur-Paper/blob/master/notebooks/util.R
 #' @noRd
-.scale_color_de_gradient <- function(abs_max,
+.scale_color_de_gradient <- function(
+    abs_max,
     mid_width = 0.1, ...,
     oob = scales::squish,
     limits = c(-1, 1) * abs_max,
-    breaks =
-        c(-1, 0, 1) * .signif_to_zero(abs_max, 1)) {
+    breaks = c(-1, 0, 1) * .signif_to_zero(abs_max, 1)
+) {
     colors <- c(scales::muted("blue"), "white", "white", scales::muted("red"))
     values <- c(0, 0.5 - mid_width / 2, 0.5 + mid_width / 2, 1)
     ggplot2::scale_color_gradientn(
@@ -189,50 +192,79 @@
     )
 }
 
-#' Common legend for contours (`...` -> specific themes)
+#' Conformal clustering layers: each group (confident / ambiguous) is drawn
+#' as count-scaled density contours if it has at least `min_cells` cells, as
+#' circled cells otherwise
 #' @noRd
-.contour_legend <- function(colors, title, ...) {
-    df <- data.frame(
-        x = rep(c(1, 0), times = length(colors)),
-        y = rep(seq_along(colors) - 1, each = 2),
-        grp = factor(rep(names(colors), each = 2),
-            levels = names(colors)
-        )
+.set_size_layers <- function(d, colors, min_cells) {
+    n_coord <- \(g) min(
+        length(unique(d$umap[d$set_group == g, 1])),
+        length(unique(d$umap[d$set_group == g, 2]))
     )
-    cowplot::get_legend(
-        ggplot2::ggplot(df, ggplot2::aes(
-            x = x, y = y, color = grp,
-            group = grp
-        )) +
-            ggplot2::geom_line(linewidth = 0.5) +
-            ggplot2::scale_color_manual(values = colors, name = title) +
-            ggplot2::theme(
-                legend.position = "bottom",
-                legend.text = ggplot2::element_text(size = 12),
-                legend.title = ggplot2::element_text(size = 12),
-                legend.background = ggplot2::element_rect(
-                    fill = "white",
-                    colour = NA
-                ),
-                ...
-            )
-    )
+    n <- table(d$set_group)
+    as_contour <- names(n)[n >= min_cells &
+        vapply(names(n), n_coord, integer(1)) >= 2]
+    dens <- d[d$set_group %in% as_contour, , drop = FALSE]
+    pts <- d[!d$set_group %in% as_contour, , drop = FALSE]
+    layers <- list()
+    if (nrow(dens) > 0) {
+        layers <- c(layers, list(ggplot2::geom_density_2d(
+            data = dens,
+            ggplot2::aes(color = set_group, group = set_group),
+            contour_var = "count", bins = 6, linewidth = 0.4,
+            show.legend = FALSE
+        )))
+    }
+    if (nrow(pts) > 0) {
+        layers <- c(layers, list(ggplot2::geom_point(
+            data = pts, ggplot2::aes(color = set_group),
+            shape = 21, fill = NA, size = 1.6, stroke = 0.6,
+            show.legend = FALSE
+        )))
+    }
+    c(layers, list(ggplot2::scale_color_manual(
+        values = colors, guide = "none", drop = FALSE
+    )))
 }
 
-#' Contours according to set size (conformal clustering)
+#' Common legend for conformal clustering: confident / ambiguous cells,
+#' shown as circles (small groups) or contours (large groups)
 #' @noRd
-.set_size_contour <- function(d, colors) {
-    d$size_grp <- factor(d$set_size_label, levels = names(colors))
-    list(
-        ggplot2::geom_density_2d(
-            data = d, ggplot2::aes(color = size_grp, group = size_grp),
-            linewidth = 0.5, show.legend = FALSE
-        ),
-        ggplot2::scale_color_manual(
-            values = colors, name = "Set size",
-            guide = "none"
-        )
+.set_size_legend <- function(colors) {
+    labs <- c(
+        confident = "Confident (set size 1)",
+        ambiguous = "Ambiguous (set size 0 or 2)"
     )
+    df <- data.frame(
+        x = rep(c(0, 1), times = 2),
+        y = rep(c(1, 2), each = 2),
+        grp = factor(rep(names(colors), each = 2), levels = names(colors))
+    )
+    p <- ggplot2::ggplot(df, ggplot2::aes(
+        x = x, y = y, color = grp,
+        group = grp
+    )) +
+        ggplot2::geom_point(shape = 21, fill = NA, size = 2, stroke = 0.7) +
+        ggplot2::geom_line(linewidth = 0.5) +
+        ggplot2::scale_color_manual(
+            values = colors, labels = labs[names(colors)],
+            name = "Prediction set"
+        ) +
+        ggplot2::theme(
+            legend.position = "bottom",
+            legend.title = ggplot2::element_text(
+                size = 12, margin = ggplot2::margin(r = 12)
+            ),
+            legend.text = ggplot2::element_text(
+                size = 12, margin = ggplot2::margin(l = 4, r = 20)
+            ),
+            legend.key = ggplot2::element_rect(fill = "white", colour = NA),
+            legend.key.width = ggplot2::unit(8, "mm"),
+            legend.background = ggplot2::element_rect(
+                fill = "white", colour = NA
+            )
+        )
+    cowplot::get_legend(p)
 }
 
 #' Y-axis labels ("Inside" / "Outside") (conformal clustering)
@@ -240,4 +272,42 @@
 .row_label <- function(text) {
     cowplot::ggdraw() +
         cowplot::draw_label(text, angle = 90, size = 14, fontface = "bold")
+}
+
+#' Common legend for conformal selection: circled cells and, if drawn,
+#' density contours
+#' @noRd
+.selection_legend <- function(color, with_contours) {
+    keys <- c("Conformally selected cell", "Density of selected cells")
+    if (!with_contours) keys <- keys[1]
+    df <- data.frame(
+        x = rep(c(0, 1), times = length(keys)),
+        y = rep(seq_along(keys), each = 2),
+        grp = factor(rep(keys, each = 2), levels = keys)
+    )
+    cols <- stats::setNames(rep(color, length(keys)), keys)
+    p <- ggplot2::ggplot(df, ggplot2::aes(
+        x = x, y = y, color = grp,
+        group = grp
+    )) +
+        ggplot2::geom_point(shape = 21, fill = NA, size = 2, stroke = 0.7) +
+        ggplot2::geom_line(linewidth = 0.5) +
+        ggplot2::scale_color_manual(values = cols, name = NULL) +
+        ggplot2::guides(color = ggplot2::guide_legend(override.aes = list(
+            shape = c(21, NA)[seq_along(keys)],
+            linetype = c(0, 1)[seq_along(keys)]
+        ))) +
+        ggplot2::theme(
+            legend.position = "bottom",
+            legend.text = ggplot2::element_text(
+                size = 12, margin = ggplot2::margin(l = 4, r = 20)
+            ),
+            legend.key = ggplot2::element_rect(fill = "white", colour = NA),
+            legend.key.width = ggplot2::unit(8, "mm"),
+            legend.background = ggplot2::element_rect(
+                fill = "white", colour = NA
+            ),
+            legend.box.margin = ggplot2::margin(t = -10, r = 0, b = 0, l = 0)
+        )
+    cowplot::get_legend(p)
 }

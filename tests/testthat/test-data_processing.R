@@ -25,7 +25,24 @@ test_that("data_processing partitions all cells into train/cal/test with no over
 })
 
 test_that("data_processing errors when given a non-SingleCellExperiment object", {
-    expect_error(data_processing(data.frame(x = 1:5), strat_by = "x"))
+    expect_error(
+        data_processing(data.frame(x = 1:5), strat_by = "x"),
+        "SingleCellExperiment"
+    )
+})
+
+test_that("data_processing validates `strat_by` and the split sizes", {
+    sce <- make_mock_sce_for_split()
+    expect_error(data_processing(sce, strat_by = "not_a_column"), "`strat_by`")
+    expect_error(data_processing(sce, strat_by = character(0)), "`strat_by`")
+    expect_error(
+        data_processing(sce, strat_by = "cell_type", size_train = 1),
+        "`size_train`"
+    )
+    expect_error(
+        data_processing(sce, strat_by = "cell_type", size_cal = 0),
+        "`size_cal`"
+    )
 })
 
 test_that("data_processing respects requested split proportions approximately", {

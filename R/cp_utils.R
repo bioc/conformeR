@@ -5,7 +5,10 @@ train_classifier <- function(pred_train, nei_train, gene_name) {
     idx <- which(nei_train$name == gene_name)
     check_arg(
         length(idx) == 1L,
-        sprintf("Gene '%s' must appear exactly once in the training neighborhoods.", gene_name)
+        sprintf(
+            "Gene '%s' must appear exactly once in the training neighborhoods.",
+            gene_name
+        )
     )
     y <- as.factor(as.numeric(nei_train$neighborhood[[idx]]))
     check_arg(
@@ -222,4 +225,3 @@ lemur_wf <- function(sce, design_lemur, contrast_column, contrast_levels,
     }
     dplyr::mutate(out, cp_alpha = alpha)
 }
-

@@ -15,7 +15,16 @@ test_that("train_classifier returns a fitted binomial glm with PCA reduction", {
 test_that("train_classifier errors for a gene absent from the neighborhood table", {
     mock_fit <- make_mock_lemur_fit()
     nei <- make_mock_neighborhoods(rownames(mock_fit), colnames(mock_fit))
-    expect_error(train_classifier(mock_fit, nei, "not_a_gene"))
+    expect_error(train_classifier(mock_fit, nei, "not_a_gene"), "exactly once")
+})
+
+test_that("train_classifier errors when the neighborhood has a single class", {
+    mock_fit <- make_mock_lemur_fit()
+    nei <- make_mock_neighborhoods(rownames(mock_fit), colnames(mock_fit))
+    nei$neighborhood[[1]][] <- TRUE
+    expect_error(train_classifier(mock_fit, nei, "gene1"), "all or none")
+    nei$neighborhood[[1]][] <- FALSE
+    expect_error(train_classifier(mock_fit, nei, "gene1"), "all or none")
 })
 
 test_that("predict_classifier returns probabilities in [0, 1] with the expected shape", {
@@ -99,4 +108,47 @@ test_that(".build_lemur_contrast respects explicitly supplied levels", {
 
     expect_match(txt, "\"b\"")
     expect_match(txt, "\"c\"")
+})
+
+test_that(".nei_as_logical encodes neighborhoods over the given cells", {
+    cells <- paste0("cell", 1:5)
+    nei <- data.frame(name = c("gene1", "gene2", "gene3"))
+    nei$neighborhood <- list(c("cell1", "cell3"), character(0), "cell5")
+
+    out <- conformeR:::.nei_as_logical(nei, c("gene1", "gene2"), cells)
+
+    expect_identical(out$name, c("gene1", "gene2"))
+    expect_identical(out$neighborhood[[1]], c(TRUE, FALSE, TRUE, FALSE, FALSE))
+    expect_identical(out$neighborhood[[2]], rep(FALSE, 5))
+})
+
+test_that(".conf_clustering_gene returns one row per test cell", {
+    set.seed(1)
+    cells <- paste0("cell", 1:10)
+    out <- conformeR:::.conf_clustering_gene(
+        p_cal = stats::runif(50), p_test = stats::runif(10), gene = "gene1",
+        cells = cells, n_cal = 50, alpha = 0.1
+    )
+    expect_named(out, c("gene", "cell", "inside_cc", "outside_cc", "conf_quantile"))
+    expect_identical(out$cell, cells)
+    expect_true(is.finite(out$conf_quantile[1]))
+})
+
+test_that(".conf_clustering_gene gives full prediction sets when calibration is too small", {
+    out <- conformeR:::.conf_clustering_gene(
+        p_cal = c(0.2, 0.8, 0.4), p_test = c(0.1, 0.5, 0.9), gene = "gene1",
+        cells = paste0("cell", 1:3), n_cal = 3, alpha = 0.05
+    )
+    expect_true(all(is.infinite(out$conf_quantile)))
+    expect_true(all(out$inside_cc & out$outside_cc))
+})
+
+test_that(".conf_selection_gene selects nothing when calibration scores dominate", {
+    set.seed(2)
+    out <- conformeR:::.conf_selection_gene(
+        cal_scores = rep(-2, 30), p_test = c(0.1, 0.5, 0.9), gene = "gene1",
+        cells = paste0("cell", 1:3), n_cal = 30, alpha = 0.1
+    )
+    expect_named(out, c("gene", "cell", "inside_cs"))
+    expect_false(any(out$inside_cs))
 })

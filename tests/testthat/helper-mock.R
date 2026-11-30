@@ -2,18 +2,15 @@
 #
 # Builds an object that behaves like a SingleCellExperiment but additionally
 # exposes an `$embedding` accessor returning an (n_embedding x n_cells)
-# numeric matrix.
+# numeric matrix. The embedding is stored as a reducedDim, so it is subset
+# together with the cells (as for a real LEMUR fit).
 requireNamespace("SingleCellExperiment", quietly = TRUE)
 
-methods::setClass(
-    "MockLemurFit",
-    contains = "SingleCellExperiment",
-    representation(embedding = "matrix")
-)
+methods::setClass("MockLemurFit", contains = "SingleCellExperiment")
 
 methods::setMethod("$", "MockLemurFit", function(x, name) {
     if (identical(name, "embedding")) {
-        return(x@embedding)
+        return(t(SingleCellExperiment::reducedDim(x, "mock_embedding")))
     }
     callNextMethod()
 })
@@ -24,12 +21,17 @@ methods::setMethod("$", "MockLemurFit", function(x, name) {
 #' @param n_cells Number of cells (columns).
 #' @param n_embedding Number of embedding dimensions.
 #' @param seed RNG seed, for reproducibility.
-#' @return A `MockLemurFit` object with a `"DE"` assay and an `$embedding`
-#'   accessor, as used by `train_classifier()` / `predict_classifier()`.
-make_mock_lemur_fit <- function(n_genes = 4, n_cells = 30, n_embedding = 3, seed = 1) {
+#' @param cell_prefix Prefix of the cell names.
+#' @return A `MockLemurFit` object with a `"DE"` assay, an `$embedding`
+#'   accessor and the `"fit_umap"` / `"fit_al_umap"` reducedDims added by
+#'   `lemur_wf()`.
+make_mock_lemur_fit <- function(
+      n_genes = 4, n_cells = 30, n_embedding = 3,
+      seed = 1, cell_prefix = "cell"
+) {
     set.seed(seed)
     gene_names <- paste0("gene", seq_len(n_genes))
-    cell_names <- paste0("cell", seq_len(n_cells))
+    cell_names <- paste0(cell_prefix, seq_len(n_cells))
 
     de_mat <- matrix(
         stats::rnorm(n_genes * n_cells),
@@ -38,18 +40,30 @@ make_mock_lemur_fit <- function(n_genes = 4, n_cells = 30, n_embedding = 3, seed
     )
     embed_mat <- matrix(
         stats::rnorm(n_embedding * n_cells),
-        nrow = n_embedding, ncol = n_cells,
-        dimnames = list(paste0("dim", seq_len(n_embedding)), cell_names)
+        nrow = n_cells, ncol = n_embedding,
+        dimnames = list(cell_names, paste0("dim", seq_len(n_embedding)))
     )
+    umap <- function() {
+        matrix(stats::rnorm(n_cells * 2, sd = 2),
+            nrow = n_cells, ncol = 2,
+            dimnames = list(cell_names, c("UMAP1", "UMAP2"))
+        )
+    }
 
     sce <- SingleCellExperiment::SingleCellExperiment(
-        assays = list(DE = de_mat)
+        assays = list(DE = de_mat),
+        reducedDims = list(
+            mock_embedding = embed_mat,
+            fit_umap = umap(),
+            fit_al_umap = umap()
+        )
     )
-    methods::new("MockLemurFit", sce, embedding = embed_mat)
+    methods::new("MockLemurFit", sce)
 }
 
-#' Build a mock neighborhood data frame, as returned by
-#' `lemur::find_de_neighborhoods()`.
+#' Build a mock neighborhood data frame encoded as logical vectors, as
+#' consumed by `conformal_lemur()` / `train_classifier()` (i.e. after
+#' `.nei_as_logical()`).
 #'
 #' @param gene_names Character vector of gene names.
 #' @param cell_names Character vector of cell names (sets neighborhood length).
@@ -69,6 +83,25 @@ make_mock_neighborhoods <- function(gene_names, cell_names, frac_in = 0.5, seed 
     })
     df <- data.frame(name = gene_names, stringsAsFactors = FALSE)
     df$neighborhood <- neighborhood
+    df
+}
+
+#' Build a mock neighborhood table in the raw `lemur::find_de_neighborhoods()`
+#' format: `neighborhood` holds, per gene, a *character vector of cell names*,
+#' plus some scalar statistics columns.
+make_mock_lemur_neighborhoods <- function(gene_names, cell_names, seed = 3) {
+    set.seed(seed)
+    df <- data.frame(
+        name = gene_names,
+        n_cells = NA_integer_,
+        pval = stats::runif(length(gene_names)),
+        adj_pval = stats::runif(length(gene_names)),
+        stringsAsFactors = FALSE
+    )
+    df$neighborhood <- lapply(gene_names, function(g) {
+        sample(cell_names, size = round(0.5 * length(cell_names)))
+    })
+    df$n_cells <- lengths(df$neighborhood)
     df
 }
 
@@ -94,77 +127,79 @@ make_mock_sce_for_split <- function(n_cells = 120, seed = 42) {
     )
 }
 
-#' Build a mock `conformeR()` return value for the `plotter_*` tests.
-#'
-#' `plotter_conformal_selection()` / `plotter_conformal_clustering()` consume
-#' the `list(fit_lemur, nei_lemur, conf_results)` structure returned by
-#' `conformeR()`. Note that `nei_lemur$neighborhood` here holds, per gene, a
-#' *character vector of cell names* (the raw `lemur::find_de_neighborhoods()`
-#' format) -- unlike `make_mock_neighborhoods()` above, which produces
-#' logical vectors for `nei_train`/`nei_cal` as consumed by
-#' `train_classifier()`. Don't mix the two up.
+#' Build a mock `lemur_wf()` output: the full fit, a contrast, the
+#' train / cal / test subsets and their raw LEMUR neighborhoods.
 #'
 #' @param n_genes Number of genes.
 #' @param n_cells Number of cells.
+#' @param n_test Number of test cells (the rest is split 3:1 train / cal).
 #' @param seed RNG seed.
-#' @return A list with `fit_lemur` (a `SingleCellExperiment` with a `"DE"`
-#'   assay and a `"fit_al_umap"` reducedDim), `nei_lemur`, and `conf_results`
-#'   (containing both the clustering and selection columns).
-make_mock_conformer_output <- function(n_genes = 2, n_cells = 40, seed = 1) {
+make_mock_lemur_wf_output <- function(
+      n_genes = 2, n_cells = 120, n_test = 40,
+      seed = 1
+) {
+    fit <- make_mock_lemur_fit(
+        n_genes = n_genes, n_cells = n_cells,
+        n_embedding = 3, seed = seed
+    )
     set.seed(seed)
-
-    gene_names <- paste0("gene", seq_len(n_genes))
-    cell_names <- paste0("cell", seq_len(n_cells))
-
-    de_mat <- matrix(
-        stats::rnorm(n_genes * n_cells),
-        nrow = n_genes,
-        ncol = n_cells,
-        dimnames = list(gene_names, cell_names)
+    n_cal <- round((n_cells - n_test) / 4)
+    split <- sample(rep(
+        c("train", "cal", "test"),
+        c(n_cells - n_test - n_cal, n_cal, n_test)
+    ))
+    preds <- lapply(
+        c(train = "train", cal = "cal", test = "test"),
+        function(s) fit[, split == s]
     )
-
-    fit <- SingleCellExperiment::SingleCellExperiment(
-        assays = list(DE = de_mat),
-        colData = S4Vectors::DataFrame(row.names = cell_names)
-    )
-
-    umap_mat <- matrix(
-        stats::rnorm(n_cells * 2, sd = 2),
-        nrow = n_cells,
-        ncol = 2,
-        dimnames = list(cell_names, c("UMAP1", "UMAP2"))
-    )
-
-    SingleCellExperiment::reducedDim(fit, "fit_al_umap") <- umap_mat
-
-    neighborhood <- lapply(seq_len(n_genes), function(i) {
-        sample(cell_names, size = round(0.5 * n_cells))
-    })
-
-    nei_lemur <- data.frame(
-        name = gene_names,
-        stringsAsFactors = FALSE
-    )
-    nei_lemur$neighborhood <- neighborhood
-
-    conf_results <- lapply(gene_names, function(g) {
-        inside_cc <- sample(c(TRUE, FALSE), n_cells, replace = TRUE)
-        outside_cc <- sample(c(TRUE, FALSE), n_cells, replace = TRUE)
-        inside_cs <- sample(c(TRUE, FALSE), n_cells, replace = TRUE)
-
-        data.frame(
-            gene = g,
-            inside_cc = I(list(cell_names[inside_cc])),
-            outside_cc = I(list(cell_names[outside_cc])),
-            inside_cs = I(list(cell_names[inside_cs])),
-            stringsAsFactors = FALSE
+    neis <- lapply(seq_along(preds), function(i) {
+        make_mock_lemur_neighborhoods(rownames(fit), colnames(preds[[i]]),
+            seed = seed + i
         )
-    }) |>
-        dplyr::bind_rows()
+    })
+    names(neis) <- names(preds)
+    c(
+        list(fit = fit, contrast = quote(cond(condition = "b") -
+            cond(condition = "a"))),
+        stats::setNames(preds, paste0("pred_", names(preds))),
+        stats::setNames(neis, paste0("nei_", names(neis)))
+    )
+}
 
-    list(
-        fit_lemur = fit,
-        nei_lemur = nei_lemur,
-        conf_results = conf_results
+#' Build a mock `conformeR()` return value (an enriched SingleCellExperiment)
+#' for the `plotter_*` and output tests.
+#'
+#' The mock LEMUR workflow output is passed through the real conformal
+#' procedures (`conformal_lemur()`) and the real output builder
+#' (`.build_conformer_sce()`), so its structure matches what `conformeR()`
+#' returns.
+#'
+#' @param n_genes Number of genes.
+#' @param n_cells Number of cells.
+#' @param n_test Number of test cells.
+#' @param what Conformal procedure(s) to run.
+#' @param seed RNG seed.
+make_mock_conformer_output <- function(
+      n_genes = 2, n_cells = 120, n_test = 40,
+      what = c("conf_selection", "conf_clustering"), seed = 1
+) {
+    out <- make_mock_lemur_wf_output(n_genes, n_cells, n_test, seed)
+    genes <- rownames(out$fit)
+    conf <- suppressWarnings(conformal_lemur(
+        out$pred_train, out$pred_cal, out$pred_test,
+        .nei_as_logical(out$nei_train, genes, colnames(out$pred_train)),
+        .nei_as_logical(out$nei_cal, genes, colnames(out$pred_cal)),
+        what = what, alpha = 0.1, return_cq = TRUE
+    ))
+    sce <- SingleCellExperiment::SingleCellExperiment(
+        assays = list(logcounts = SummarizedExperiment::assay(out$fit, "DE")),
+        colData = S4Vectors::DataFrame(
+            condition = rep(c("a", "b"), length.out = n_cells),
+            row.names = colnames(out$fit)
+        )
+    )
+    .build_conformer_sce(
+        sce, out, conf, genes,
+        list(cp_alpha = 0.1, what = what, genes_of_interest = genes)
     )
 }

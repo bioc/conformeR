@@ -38,7 +38,8 @@
 #' }
 #'
 #' @section Example data:
-#' \code{\link{sce_reduced}} is a small subset of the tumor-tissue drug-response dataset of
+#' \code{\link{sce_reduced}} is a small subset of the tumor-tissue
+#' drug-response dataset of
 #' Zhao et al. (2021) used in the examples and the vignette.
 #'
 #' @references

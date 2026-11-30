@@ -38,28 +38,14 @@
 #'   requested, the results are joined by gene and cell.
 #' @noRd
 
-conformal_lemur <- function(pred_train, pred_cal, pred_test, nei_train,
-    nei_cal, what, alpha, return_cq = FALSE) {
-    .check_pred_sce(pred_train, "pred_train")
-    .check_pred_sce(pred_cal, "pred_cal")
-    .check_pred_sce(pred_test, "pred_test")
-    .check_nei(nei_train, "nei_train", ncol(pred_train))
-    .check_nei(nei_cal, "nei_cal", ncol(pred_cal))
-    .check_what(what)
-    check_arg(.is_number_in(alpha, 0, 1), "`alpha` must be a number in (0, 1).")
-    check_arg(.is_flag(return_cq), "`return_cq` must be TRUE or FALSE.")
-    genes <- nei_train$name
-    check_arg(
-        length(genes) > 0 && !anyDuplicated(genes) &&
-            setequal(genes, nei_cal$name) &&
-            all(genes %in% rownames(pred_train)) &&
-            all(genes %in% rownames(pred_cal)) &&
-            all(genes %in% rownames(pred_test)),
-        paste0(
-            "`nei_train` and `nei_cal` must describe the same unique genes, ",
-            "all present in `pred_train`, `pred_cal` and `pred_test`."
-        )
+conformal_lemur <- function(pred_train, pred_cal, pred_test, nei_train, nei_cal,
+    what, alpha,return_cq = FALSE
+) {
+    .check_conformal_lemur_args(
+        pred_train, pred_cal, pred_test, nei_train, nei_cal, what, alpha,
+        return_cq
     )
+    genes <- nei_train$name
     softies <- stats::setNames(
         lapply(genes, \(g) train_classifier(pred_train, nei_train, g)), genes
     )
@@ -98,4 +84,32 @@ conformal_lemur <- function(pred_train, pred_cal, pred_test, nei_train,
         }
     }
     .summarise_sets(res, alpha, keep_cq = do_cc && (return_cq || do_cs))
+}
+
+#' Validate the arguments of conformal_lemur()
+#' @noRd
+.check_conformal_lemur_args <- function(
+    pred_train, pred_cal, pred_test, nei_train, nei_cal, what, alpha, return_cq
+) {
+    .check_pred_sce(pred_train, "pred_train")
+    .check_pred_sce(pred_cal, "pred_cal")
+    .check_pred_sce(pred_test, "pred_test")
+    .check_nei(nei_train, "nei_train", ncol(pred_train))
+    .check_nei(nei_cal, "nei_cal", ncol(pred_cal))
+    .check_what(what)
+    check_arg(
+        .is_number_in(alpha, 0, 1), "`alpha` must be a number in (0, 1)."
+    )
+    check_arg(.is_flag(return_cq), "`return_cq` must be TRUE or FALSE.")
+    genes <- nei_train$name
+    check_arg(
+        length(genes) > 0 && !anyDuplicated(genes) &&
+            setequal(genes, nei_cal$name) &&
+            all(genes %in% rownames(pred_train)) &&
+            all(genes %in% rownames(pred_cal)) &&
+            all(genes %in% rownames(pred_test)),
+        "`nei_train` and `nei_cal` must describe the same unique genes, ",
+        "all present in `pred_train`, `pred_cal` and `pred_test`."
+    )
+    invisible(TRUE)
 }

@@ -36,7 +36,7 @@ aligned LEMUR UMAP.
 \describe{
 \item{Conformal selection}{For each gene, selects the test cells that
 confidently belong to the LEMUR neighborhood. Conformal p-values are
-adjusted with the Benjamini-Hochberg procedure so that the false
+combined with the Benjamini-Hochberg procedure so that the false
 discovery rate among selected cells is controlled at \code{cp_alpha}.}
 \item{Conformal clustering}{For each gene and test cell, returns a
 prediction set of neighborhood labels (inside / outside) that contains
@@ -48,7 +48,8 @@ flag ambiguous cells.}
 
 \section{Example data}{
 
-\code{\link{sce_reduced}} is a small subset of the tumor-tissue drug-response dataset of
+\code{\link{sce_reduced}} is a small subset of the tumor-tissue
+drug-response dataset of
 Zhao et al. (2021) used in the examples and the vignette.
 }
 

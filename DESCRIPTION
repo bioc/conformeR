@@ -44,11 +44,10 @@ Imports:
     cowplot,
     scales,
     grid,
-    methods,
-    tidyselect
+    methods
 Depends: 
     R (>= 4.5.0)
 VignetteBuilder: knitr
 LazyData: false
 BiocType: Software
-biocViews: Transcriptomics, DifferentialExpression, SingleCell, DimensionReduction, Classification, Clustering, Visualization,GeneExpression, GenePrediction, GeneTarget
+biocViews: Transcriptomics, DifferentialExpression, SingleCell, DimensionReduction, Classification, Clustering, Visualization,GeneExpression, GenePrediction, GeneTarget, WorkflowStep, Regression

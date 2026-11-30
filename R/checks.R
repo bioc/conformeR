@@ -1,7 +1,7 @@
-#' Stop with `msg` if `ok` is not TRUE
+#' Stop with the concatenated `...` as message if `ok` is not TRUE
 #' @noRd
-check_arg <- function(ok, msg) {
-    if (!isTRUE(ok)) stop(msg, call. = FALSE)
+check_arg <- function(ok, ...) {
+    if (!isTRUE(ok)) stop(..., call. = FALSE)
     invisible(TRUE)
 }
 
@@ -9,7 +9,9 @@ check_arg <- function(ok, msg) {
 #' (bounds included when `closed` is TRUE for that side)
 #' @noRd
 .is_number_in <- function(x, lower, upper, closed = c(FALSE, FALSE)) {
-    if (!is.numeric(x) || length(x) != 1L || is.na(x)) return(FALSE)
+    if (!is.numeric(x) || length(x) != 1L || is.na(x)) {
+        return(FALSE)
+    }
     above <- if (closed[1]) x >= lower else x > lower
     below <- if (closed[2]) x <= upper else x < upper
     above && below
@@ -35,12 +37,9 @@ check_arg <- function(ok, msg) {
     )
 }
 
-#' Validate the arguments of conformeR()
+#' Validate `sce` and `use_assay`
 #' @noRd
-.check_conformeR_args <- function(sce, design_lemur, contrast_column,
-    contrast_levels, n_embedding, use_assay, test_fraction_lemur,
-    cp_train_frac, cp_cal_frac, cp_alpha, genes_of_interest, what, BPPARAM,
-    verbose) {
+.check_sce_input <- function(sce, use_assay) {
     check_arg(
         methods::is(sce, "SingleCellExperiment"),
         "`sce` must be a SingleCellExperiment."
@@ -60,17 +59,24 @@ check_arg <- function(ok, msg) {
             use_assay %in% SummarizedExperiment::assayNames(sce),
         "`use_assay` must be the name of an assay of `sce`."
     )
+    invisible(TRUE)
+}
+
+#' Validate `design_lemur`, `contrast_column` and `contrast_levels`
+#' @noRd
+.check_design_contrast <- function(
+    sce, design_lemur, contrast_column, contrast_levels
+) {
     check_arg(
-        inherits(design_lemur, "formula"), "`design_lemur` must be a formula."
+        inherits(design_lemur, "formula"),
+        "`design_lemur` must be a formula."
     )
     cd_names <- colnames(SummarizedExperiment::colData(sce))
     covariates <- all.vars(design_lemur)
     check_arg(
         all(covariates %in% cd_names),
-        sprintf(
-            "All variables of `design_lemur` must be columns of colData(sce); missing: %s.",
-            paste(setdiff(covariates, cd_names), collapse = ", ")
-        )
+        "All variables of `design_lemur` must be columns of colData(sce); ",
+        "missing: ", toString(setdiff(covariates, cd_names)), "."
     )
     check_arg(
         .is_string(contrast_column),
@@ -78,7 +84,7 @@ check_arg <- function(ok, msg) {
     )
     check_arg(
         contrast_column %in% cd_names,
-        sprintf("'%s' is not a column of colData(sce).", contrast_column)
+        "'", contrast_column, "' is not a column of colData(sce)."
     )
     check_arg(
         contrast_column %in% covariates,
@@ -91,16 +97,22 @@ check_arg <- function(ok, msg) {
                 !anyNA(contrast_levels) &&
                 contrast_levels[1] != contrast_levels[2] &&
                 all(contrast_levels %in% vals),
-            sprintf(
-                "`contrast_levels` must be NULL or two distinct levels of '%s'.",
-                contrast_column
-            )
+            "`contrast_levels` must be NULL or two distinct levels of '",
+            contrast_column, "'."
         )
     }
+    invisible(TRUE)
+}
+
+#' Validate the numeric arguments of conformeR()
+#' @noRd
+.check_numeric_args <- function(sce, n_embedding, test_fraction_lemur,
+                                cp_train_frac, cp_cal_frac, cp_alpha) {
     check_arg(
-        .is_number_in(n_embedding, 0, min(dim(sce)), closed = c(FALSE, FALSE)) &&
+        .is_number_in(n_embedding, 0, min(dim(sce))) &&
             n_embedding == round(n_embedding),
-        "`n_embedding` must be a positive integer smaller than the number of genes and cells of `sce`."
+        "`n_embedding` must be a positive integer smaller than the ",
+        "number of genes and cells of `sce`."
     )
     check_arg(
         .is_number_in(test_fraction_lemur, 0, 1, closed = c(TRUE, FALSE)),
@@ -118,18 +130,44 @@ check_arg <- function(ok, msg) {
         .is_number_in(cp_alpha, 0, 1),
         "`cp_alpha` must be a number in (0, 1)."
     )
+    invisible(TRUE)
+}
+
+#' Validate the remaining arguments of conformeR()
+#' @noRd
+.check_other_args <- function(sce, genes_of_interest, what, BPPARAM, verbose) {
     check_arg(
         is.character(genes_of_interest) && length(genes_of_interest) > 0 &&
             !anyNA(genes_of_interest) &&
             all(genes_of_interest %in% rownames(sce)),
-        "`genes_of_interest` must be a non-empty character vector with all genes present in `rownames(sce)`."
+        "`genes_of_interest` must be a non-empty character vector ",
+        "with all genes present in `rownames(sce)`."
     )
     .check_what(what)
     check_arg(
         methods::is(BPPARAM, "BiocParallelParam"),
-        "`BPPARAM` must be a BiocParallelParam object, e.g. BiocParallel::SerialParam()."
+        "`BPPARAM` must be a BiocParallelParam object, ",
+        "e.g. BiocParallel::SerialParam()."
     )
     check_arg(.is_flag(verbose), "`verbose` must be TRUE or FALSE.")
+    invisible(TRUE)
+}
+
+#' Validate the arguments of conformeR()
+#' @noRd
+.check_conformeR_args <- function(sce, design_lemur, contrast_column,
+    contrast_levels, n_embedding,
+    use_assay, test_fraction_lemur,
+    cp_train_frac, cp_cal_frac, cp_alpha,
+    genes_of_interest, what, BPPARAM, verbose
+) {
+    .check_sce_input(sce, use_assay)
+    .check_design_contrast(sce, design_lemur, contrast_column, contrast_levels)
+    .check_numeric_args(
+        sce, n_embedding, test_fraction_lemur, cp_train_frac, cp_cal_frac,
+        cp_alpha
+    )
+    .check_other_args(sce, genes_of_interest, what, BPPARAM, verbose)
     invisible(TRUE)
 }
 
@@ -138,13 +176,13 @@ check_arg <- function(ok, msg) {
 .check_calibration_size <- function(n_cal, alpha, what) {
     if ("conf_clustering" %in% what &&
         ceiling((n_cal + 1) * (1 - alpha)) > n_cal) {
-        warning(sprintf(
-            paste0(
-                "The calibration set (%d cells) is too small for ",
-                "cp_alpha = %s: conformal clustering prediction sets will ",
-                "contain both labels. Increase cp_cal_frac or cp_alpha."
-            ), n_cal, format(alpha)
-        ), call. = FALSE)
+        warning(
+            "The calibration set (", n_cal, " cells) is too small for ",
+            "cp_alpha = ", format(alpha), ": conformal clustering ",
+            "prediction sets will contain both labels. ",
+            "Increase cp_cal_frac or cp_alpha.",
+            call. = FALSE
+        )
     }
     invisible(TRUE)
 }
@@ -154,20 +192,20 @@ check_arg <- function(ok, msg) {
 .check_pred_sce <- function(x, arg) {
     check_arg(
         methods::is(x, "SingleCellExperiment"),
-        sprintf("`%s` must be a SingleCellExperiment.", arg)
+        "`", arg, "` must be a SingleCellExperiment."
     )
     check_arg(
         ncol(x) > 0 && !is.null(colnames(x)),
-        sprintf("`%s` must contain at least one named cell.", arg)
+        "`", arg, "` must contain at least one named cell."
     )
     check_arg(
         "DE" %in% SummarizedExperiment::assayNames(x),
-        sprintf("`%s` must contain a \"DE\" assay (see lemur::test_de()).", arg)
+        "`", arg, "` must contain a \"DE\" assay (see lemur::test_de())."
     )
     emb <- x$embedding
     check_arg(
         is.matrix(emb) && ncol(emb) == ncol(x),
-        sprintf("`%s` must carry a LEMUR embedding (`%s$embedding`).", arg, arg)
+        "`", arg, "` must carry a LEMUR embedding (`", arg, "$embedding`)."
     )
     invisible(TRUE)
 }
@@ -177,16 +215,15 @@ check_arg <- function(ok, msg) {
 .check_nei <- function(nei, arg, n_cells) {
     check_arg(
         is.data.frame(nei) && all(c("name", "neighborhood") %in% names(nei)),
-        sprintf("`%s` must be a data frame with columns `name` and `neighborhood`.", arg)
+        "`", arg, "` must be a data frame with columns `name` and ",
+        "`neighborhood`."
     )
     check_arg(
         is.list(nei$neighborhood) &&
             all(vapply(nei$neighborhood, is.logical, logical(1))) &&
             all(lengths(nei$neighborhood) == n_cells),
-        sprintf(
-            "`%s$neighborhood` must be a list of logical vectors with one entry per cell.",
-            arg
-        )
+        "`", arg, "$neighborhood` must be a list of logical vectors ",
+        "with one entry per cell."
     )
     invisible(TRUE)
 }
@@ -197,23 +234,25 @@ check_arg <- function(ok, msg) {
     check_arg(
         methods::is(x, "SingleCellExperiment") &&
             "conformeR" %in% SingleCellExperiment::altExpNames(x) &&
-            "conformeR_split" %in% colnames(SummarizedExperiment::colData(x)) &&
-            "LEMUR_aligned_UMAP" %in% SingleCellExperiment::reducedDimNames(x),
-        "`conformer_output` needs to be the output of `conformeR::conformeR()`."
+            "conformeR_split" %in%
+                colnames(SummarizedExperiment::colData(x)) &&
+            "LEMUR_aligned_UMAP" %in%
+                SingleCellExperiment::reducedDimNames(x),
+        "`conformer_output` needs to be the output of ",
+        "`conformeR::conformeR()`."
     )
     ae <- SingleCellExperiment::altExp(x, "conformeR")
-    missing <- setdiff(assays, SummarizedExperiment::assayNames(ae))
+    absent <- setdiff(assays, SummarizedExperiment::assayNames(ae))
     check_arg(
-        length(missing) == 0,
-        sprintf(
-            "`conformer_output` does not contain %s; rerun `conformeR()` with the corresponding `what`.",
-            paste(missing, collapse = ", ")
-        )
+        length(absent) == 0,
+        "`conformer_output` does not contain ", toString(absent),
+        "; rerun `conformeR()` with the corresponding `what`."
     )
     check_arg(
         is.character(genes_to_plot) && length(genes_to_plot) > 0 &&
             !anyNA(genes_to_plot) && all(genes_to_plot %in% rownames(ae)),
-        "`genes_to_plot` need to be in `rownames(altExp(conformer_output, \"conformeR\"))`."
+        "`genes_to_plot` need to be in ",
+        "`rownames(altExp(conformer_output, \"conformeR\"))`."
     )
     check_arg(
         any(x$conformeR_split == "test", na.rm = TRUE),

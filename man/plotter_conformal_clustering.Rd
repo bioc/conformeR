@@ -4,33 +4,54 @@
 \alias{plotter_conformal_clustering}
 \title{Plot conformal clustering results on the LEMUR embedding}
 \usage{
-plotter_conformal_clustering(conformer_output, genes_to_plot)
+plotter_conformal_clustering(
+  conformer_output,
+  genes_to_plot,
+  min_cells_contour = 30
+)
 }
 \arguments{
-\item{conformer_output}{A list returned by \code{run_replication},
-containing the LEMUR fit, LEMUR neighborhoods, and conformal results.}
+\item{conformer_output}{A \code{SingleCellExperiment} returned by
+\code{\link{conformeR}} with \code{"conf_clustering"} in \code{what}.
+Only the test cells (\code{conformeR_split == "test"}) are plotted.}
 
-\item{genes_to_plot}{Character vector specifying the genes to plot.}
+\item{genes_to_plot}{Character vector specifying the genes to plot. They
+must be among the \code{genes_of_interest} passed to \code{conformeR()}.}
+
+\item{min_cells_contour}{Minimum number of cells in a group (confident or
+ambiguous) before it is drawn as density contours rather than individual
+cells (default 30). Use \code{Inf} to never draw contours.}
 }
 \value{
 A single combined \code{ggplot}/\code{cowplot} object: the
 "Inside" panel row stacked above the "Outside" panel row, each row
-labeled accordingly, with one shared "Set size" legend (black = set
-size 1, grey = the other set size observed in the data) below the
+labeled accordingly, with one shared "Prediction set" legend (black =
+confident, set size 1; grey = ambiguous, set size 0 or 2) below the
 combined grid.
 }
 \description{
 Visualizes gene-level differential expression and conformal clustering
-results on the aligned LEMUR UMAP embedding. Cells are displayed according
-to their LEMUR neighborhood membership and the size of the conformal
-prediction set. The cells inside and outside the conformal neighborhood
-prediction set are combined into a single stacked plot, annotated
-"Inside" / "Outside", with one shared "Set size" legend for the
-black/grey contours.
+results on the aligned LEMUR UMAP embedding. Each gene gets two panels,
+stacked in an "Inside" and an "Outside" row. In each row, the cells of the
+LEMUR neighborhood (respectively outside it) are colored by their
+predicted differential expression. The conformal prediction sets are
+overlaid in two groups:
+\describe{
+\item{Confident cells (black)}{Prediction set of size 1 matching the row,
+i.e. confidently inside (or outside) the neighborhood.}
+\item{Ambiguous cells (grey)}{Prediction set of size 0 or 2: the
+assignment is uncertain at level \code{cp_alpha}. They are the same in
+both rows.}
+}
+A group is drawn as density contours when it has at least
+\code{min_cells_contour} cells, and as circled cells otherwise. Contours
+are scaled by the number of cells, so their size and number of levels can
+be compared between the two groups of a panel. The number of cells in
+each group is given in each panel title.
 }
 \examples{
 data("sce_reduced")
-out_conformer <- conformeR(sce_reduced,
+sce_conformer <- conformeR(sce_reduced,
     design_lemur = ~ patient_id + condition,
     contrast_column = "condition",
     n_embedding = 15,
@@ -39,7 +60,7 @@ out_conformer <- conformeR(sce_reduced,
         "ENSG00000163734"
     )
 )
-plotter_conformal_clustering(out_conformer,
+plotter_conformal_clustering(sce_conformer,
     genes_to_plot = c(
         "ENSG00000163453",
         "ENSG00000163734"
