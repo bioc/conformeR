@@ -1,7 +1,5 @@
 # conformeR
 
-<img src="man/figures/logo.png" align="right" height="139"/>
-
 Conformal clustering of gene differential expression.
 
 `conformeR` is a wrapper around the [LEMUR](https://github.com/const-ae/lemur) R package that adds uncertainty quantification to LEMUR's neighborhood on predicted differential expression, using conformal prediction, and without altering the underlying model.
