@@ -1,7 +1,7 @@
 Package: conformeR
 Type: Package
 Title: Conformalized differential expression analysis of multi-condition single-cell data
-Version: 0.99.3
+Version: 0.99.4
 Authors@R: c(person(given="Justine", family="Leclerc", email="justine.leclerc@usz.ch", role = c("cre", "aut"),
            comment = c(ORCID = "0009-0002-5667-0778")),
     person("Christof", "Seiler", email="christof.seiler@usz.ch", role="aut",
@@ -17,7 +17,6 @@ Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.3
 Suggests: 
     testthat (>= 3.0.0),
-    S4Vectors,
     BiocStyle,
     tidyr,
     purrr,
@@ -33,6 +32,7 @@ Imports:
     tibble,
     SummarizedExperiment,
     SingleCellExperiment,
+    S4Vectors,
     BiocParallel,
     rsample,
     rlang,

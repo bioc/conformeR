@@ -209,5 +209,5 @@ sce_reduced <- sce_2_pat_3ct[selected_genes, ]
 
 # Reduce to 3k cells.
 set.seed(1)
-sce_vignette <- sce_2_pat_3ct[, sample(ncol(sce_2_pat_3ct), 3000)]
+sce_vignette <- sce_reduced[, sample(ncol(sce_2_pat_3ct), 3000)]
 saveRDS(sce_vignette, "sce_reduced.rds")
