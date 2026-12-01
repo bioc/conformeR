@@ -5,9 +5,9 @@
 \title{Plot conformal selection results on the LEMUR embedding}
 \usage{
 plotter_conformal_selection(
-  conformer_output,
-  genes_to_plot,
-  min_cells_contour = 30
+    conformer_output,
+    genes_to_plot,
+    min_cells_contour = 30
 )
 }
 \arguments{
@@ -25,23 +25,22 @@ draw contours.}
 \value{
 A single combined \code{ggplot}/\code{cowplot} object showing
 differential expression and conformal selection results for all
-requested genes on the aligned LEMUR UMAP embedding, with one shared
-"Conformal selection" legend below the grid of gene panels.
+requested genes on the aligned LEMUR UMAP embedding. When contours are
+drawn, a shared legend is added below the grid of gene panels.
 }
 \description{
 Visualizes gene-level differential expression and conformal selection
 results on the aligned LEMUR UMAP embedding. For each gene, the cells of
 the LEMUR neighborhood are colored by their predicted differential
-expression, and every conformally selected cell is circled in green. When
-a gene has at least \code{min_cells_contour} selected cells, density
-contours of the selected cells are added to show where they concentrate.
+expression. When a gene has at least \code{min_cells_contour} selected
+cells, green density contours show where the selected cells concentrate.
 The number of selected cells is given in each panel title.
 }
 \details{
 Density contours are normalized to their maximum, so they look the same
 whether they summarise six cells or six hundred. They are therefore only
-drawn for genes with enough selected cells; below that threshold the
-individual cells are shown instead.
+drawn for genes with enough selected cells; for the other genes only the
+number of selected cells is reported.
 }
 \examples{
 data("sce_reduced")

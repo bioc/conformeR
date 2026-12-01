@@ -3,15 +3,14 @@
 #' Visualizes gene-level differential expression and conformal selection
 #' results on the aligned LEMUR UMAP embedding. For each gene, the cells of
 #' the LEMUR neighborhood are colored by their predicted differential
-#' expression, and every conformally selected cell is circled in green. When
-#' a gene has at least \code{min_cells_contour} selected cells, density
-#' contours of the selected cells are added to show where they concentrate.
+#' expression. When a gene has at least \code{min_cells_contour} selected
+#' cells, green density contours show where the selected cells concentrate.
 #' The number of selected cells is given in each panel title.
 #'
 #' Density contours are normalized to their maximum, so they look the same
 #' whether they summarise six cells or six hundred. They are therefore only
-#' drawn for genes with enough selected cells; below that threshold the
-#' individual cells are shown instead.
+#' drawn for genes with enough selected cells; for the other genes only the
+#' number of selected cells is reported.
 #'
 #' @param conformer_output A \code{SingleCellExperiment} returned by
 #' \code{\link{conformeR}} with \code{"conf_selection"} in \code{what}.
@@ -24,8 +23,8 @@
 #'
 #' @return A single combined \code{ggplot}/\code{cowplot} object showing
 #' differential expression and conformal selection results for all
-#' requested genes on the aligned LEMUR UMAP embedding, with one shared
-#' "Conformal selection" legend below the grid of gene panels.
+#' requested genes on the aligned LEMUR UMAP embedding. When contours are
+#' drawn, a shared legend is added below the grid of gene panels.
 #'
 #' @examples
 #' data("sce_reduced")
@@ -45,46 +44,50 @@
 #'     )
 #' )
 #'
+#' @usage
+#' plotter_conformal_selection(
+#'     conformer_output,
+#'     genes_to_plot,
+#'     min_cells_contour = 30
+#' )
+#'
 #' @export
 
-plotter_conformal_selection <- function(
-    conformer_output, genes_to_plot, min_cells_contour = 30
-) {
+plotter_conformal_selection <- function(conformer_output, genes_to_plot,
+                                        min_cells_contour = 30) {
     .check_conformer_output(conformer_output, genes_to_plot, "conf_selection")
-    check_arg( .is_number_in(min_cells_contour, 3, Inf, closed = c(TRUE, TRUE)),
-    "`min_cells_contour` must be a number >= 3 (or Inf).")
+    check_arg(
+    .is_number_in(min_cells_contour, 3, Inf, closed = c(TRUE, TRUE)),
+    "`min_cells_contour` must be a number >= 3 (or Inf)."
+    )
     prep <- .prepare_conformal_data(conformer_output, genes_to_plot,
-        c(inside_cs = "conf_selection"))
+    c(inside_cs = "conf_selection"))
     n_sel <- tapply(prep$data$inside_cs, prep$data$gene, sum)
     levels(prep$data$gene) <- sprintf(
-        "%s\n%d selected cell%s", levels(prep$data$gene), n_sel,
-        ifelse(n_sel == 1, "", "s"))
+    "%s\n%d selected cell%s", levels(prep$data$gene), n_sel,
+    ifelse(n_sel == 1, "", "s")
+    )
     green <- "forestgreen"
     alpha <- \(de, m) scales::rescale(abs(de), to = c(0.05, 1))
     selection_layers <- function(d) {
-        cd <- dplyr::filter(d, inside_cs)
-        if (nrow(cd) == 0) return(NULL)
-        points <- ggplot2::geom_point(
-            data = cd, shape = 21, fill = NA, color = green,
-            size = 1.6, stroke = 0.6)
-        if (nrow(cd) < min_cells_contour ||
-            length(unique(cd$umap[, 1])) < 2 ||
-            length(unique(cd$umap[, 2])) < 2) {
-            return(list(points))
-        }
-        list(
-            ggplot2::geom_density_2d(data = cd, color = green, linewidth = 0.4,
-                contour_var = "ndensity", bins = 5, alpha = 0.7),
-            points
-        )
+    cd <- dplyr::filter(d, inside_cs)
+    if (nrow(cd) < min_cells_contour ||
+        length(unique(cd$umap[, 1])) < 2 ||
+        length(unique(cd$umap[, 2])) < 2) {
+    return(NULL)
     }
-    plots <- .gene_panels(
-    prep$data, prep$umap_fit, TRUE, alpha, selection_layers
-    )
-    legend <- .selection_legend(green, any(n_sel >= min_cells_contour))
+    ggplot2::geom_density_2d(
+    data = cd, color = green, linewidth = 0.4,
+    contour_var = "ndensity", bins = 5, alpha = 0.7
+    )}
+    plots <- .gene_panels(prep$data, prep$umap_fit, TRUE, alpha,
+                        selection_layers)
+    grid <- .panel_row(plots, nrow = ceiling(length(genes_to_plot) / 4))
+    if (!any(n_sel >= min_cells_contour)) return(grid)
     cowplot::plot_grid(
-        .panel_row(plots, nrow = ceiling(length(genes_to_plot) / 4)),
-        legend, ncol = 1, rel_heights = c(1, 0.05))
+    grid, .selection_legend(green),
+    ncol = 1, rel_heights = c(1, 0.05)
+    )
 }
 
 #' Plot conformal clustering results on the LEMUR embedding
@@ -141,69 +144,36 @@ plotter_conformal_selection <- function(
 #'     )
 #' )
 #'
+#' @usage
+#' plotter_conformal_clustering(
+#'     conformer_output,
+#'     genes_to_plot,
+#'     min_cells_contour = 30
+#' )
+#'
 #' @export
-plotter_conformal_clustering <- function(
-    conformer_output, genes_to_plot, min_cells_contour = 30
-) {
-    .check_conformer_output(
-        conformer_output, genes_to_plot,
-        c("conf_clustering_inside", "conf_clustering_outside")
-    )
+plotter_conformal_clustering <- function(conformer_output, genes_to_plot,
+    min_cells_contour = 30) {
+    .check_conformer_output(conformer_output, genes_to_plot,
+    c("conf_clustering_inside", "conf_clustering_outside"))
     check_arg(
-        .is_number_in(min_cells_contour, 3, Inf, closed = c(TRUE, TRUE)),
-        "`min_cells_contour` must be a number >= 3 (or Inf)."
+    .is_number_in(min_cells_contour, 3, Inf, closed = c(TRUE, TRUE)),
+    "`min_cells_contour` must be a number >= 3 (or Inf)."
     )
     prep <- .prepare_conformal_data(
-        conformer_output, genes_to_plot,
-        c(
-            inside_cc = "conf_clustering_inside",
-            outside_cc = "conf_clustering_outside"
-        )
-    )
-    data <- dplyr::mutate(
-        prep$data,
-        set_size = inside_cc + outside_cc,
-        set_group = factor(
-            ifelse(set_size == 1, "confident", "ambiguous"),
-            levels = c("confident", "ambiguous")
-        )
-    )
+    conformer_output, genes_to_plot,
+    c(inside_cc = "conf_clustering_inside",
+    outside_cc = "conf_clustering_outside"))
+    data <- dplyr::mutate(prep$data,set_size = inside_cc + outside_cc,
+    set_group = factor(ifelse(set_size == 1, "confident", "ambiguous"),
+    levels = c("confident", "ambiguous")))
     colors <- c(confident = "black", ambiguous = "grey55")
-    alpha <- \(de, m) pmin(abs(de) / (0.3 * m), 1)
     row <- \(inside) .clustering_row(
-        data, prep$umap_fit, inside, alpha, colors, min_cells_contour
-    )
-    labels <- cowplot::plot_grid(
-        .row_label("Inside"), .row_label("Outside"),
-        ncol = 1
-    )
+    data, prep$umap_fit, inside, colors, min_cells_contour)
+    labels <- cowplot::plot_grid(.row_label("Inside"), .row_label("Outside"),
+    ncol = 1)
     rows <- cowplot::plot_grid(row(TRUE), row(FALSE), ncol = 1)
     cowplot::plot_grid(
-        cowplot::plot_grid(labels, rows, ncol = 2, rel_widths = c(0.04, 1)),
-        .set_size_legend(colors),
-        ncol = 1, rel_heights = c(1, 0.06)
-    )
-}
-
-#' One panel row ("Inside" or "Outside") of plotter_conformal_clustering()
-#' @noRd
-.clustering_row <- function(
-    data, umap_fit, inside, alpha, colors, min_cells_contour
-) {
-    keep <- data$set_group == "ambiguous" | data$inside_cc == inside
-    groups <- data[keep, , drop = FALSE]
-    counts <- table(groups$gene, groups$set_group)
-    row_data <- data
-    levels(row_data$gene) <- sprintf(
-    "%s\n%d confident, %d ambiguous",
-    levels(row_data$gene), counts[, "confident"],
-    counts[, "ambiguous"]
-    )
-    layers <- \(d) .set_size_layers(
-        dplyr::filter(
-            d, set_group == "ambiguous" | inside_cc == .env$inside
-        ),
-        colors, min_cells_contour
-    )
-    .panel_row(.gene_panels(row_data, umap_fit, inside, alpha, layers))
+    cowplot::plot_grid(labels, rows, ncol = 2, rel_widths = c(0.04, 1)),
+    .set_size_legend(colors), ncol = 1, rel_heights = c(1, 0.06))
 }
