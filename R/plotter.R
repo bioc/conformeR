@@ -7,11 +7,6 @@
 #' cells, green density contours show where the selected cells concentrate.
 #' The number of selected cells is given in each panel title.
 #'
-#' Density contours are normalized to their maximum, so they look the same
-#' whether they summarise six cells or six hundred. They are therefore only
-#' drawn for genes with enough selected cells; for the other genes only the
-#' number of selected cells is reported.
-#'
 #' @param conformer_output A \code{SingleCellExperiment} returned by
 #' \code{\link{conformeR}} with \code{"conf_selection"} in \code{what}.
 #' Only the test cells (\code{conformeR_split == "test"}) are plotted.
@@ -99,10 +94,8 @@ plotter_conformal_selection <- function(conformer_output, genes_to_plot,
 #' predicted differential expression. The conformal prediction sets are
 #' overlaid in two groups:
 #' \describe{
-#' \item{Confident cells (black)}{Prediction set of size 1 matching the row,
-#' i.e. confidently inside (or outside) the neighborhood.}
-#' \item{Ambiguous cells (grey)}{Prediction set of size 0 or 2: the
-#' assignment is uncertain at level \code{cp_alpha}. They are the same in
+#' \item{Black}{Prediction set of size 1 matching the row.}
+#' \item{Grey}{Prediction set of size 0 or 2. They are the same in
 #' both rows.}
 #' }
 #' A group is drawn as density contours when it has at least
@@ -123,7 +116,7 @@ plotter_conformal_selection <- function(conformer_output, genes_to_plot,
 #' @return A single combined \code{ggplot}/\code{cowplot} object: the
 #' "Inside" panel row stacked above the "Outside" panel row, each row
 #' labeled accordingly, with one shared "Prediction set" legend (black =
-#' confident, set size 1; grey = ambiguous, set size 0 or 2) below the
+#' set size 1; grey = set size 0 or 2) below the
 #' combined grid.
 #'
 #' @examples

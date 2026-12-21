@@ -36,12 +36,6 @@ expression. When a gene has at least \code{min_cells_contour} selected
 cells, green density contours show where the selected cells concentrate.
 The number of selected cells is given in each panel title.
 }
-\details{
-Density contours are normalized to their maximum, so they look the same
-whether they summarise six cells or six hundred. They are therefore only
-drawn for genes with enough selected cells; for the other genes only the
-number of selected cells is reported.
-}
 \examples{
 data("sce_reduced")
 sce_conformer <- conformeR(sce_reduced,

@@ -1,16 +1,18 @@
-#' Splitting of the original dataset using `initial_split` and balancing
-#' on covariates passed to `lemur`.
+#' Splitting in 4 subsets of the original dataset using `rsample::initial_split`
+#' and balancing on covariates passed to `lemur`.
 #'
-#' @param sce SingleCellExperiment (LEMUR fit) to split
+#' @param sce SingleCellExperiment to split.
 #' @param strat_by vector of column names in colData(sce) on which we stratify.
-#' @param size_train proportion for training set
-#' @param size_cal proportion for calibration set of training set.
+#' @param size_test proportion of all cells in the test set.
+#' @param size_train proportion of all cells in the training set.
+#' @param size_cal proportion of all cells in the calibration set.
 #'
-#' @return list with original sce, proper training, calibration, and test sets
+#' @return list with the annotator (`annot`), training (`train`),
+#'   calibration (`cal`) and test (`test`) sets.
 #' @noRd
 data_processing <- function(
     sce, strat_by,
-    size_train = 0.3, size_cal = 0.25
+    size_test = 0.5, size_train = 0.15, size_cal = 0.15
 ) {
     check_arg(
         methods::is(sce, "SingleCellExperiment"),
@@ -18,39 +20,41 @@ data_processing <- function(
     )
     check_arg(
         is.character(strat_by) && length(strat_by) > 0 &&
-            all(strat_by %in% colnames(SummarizedExperiment::colData(sce))),
+        all(strat_by %in% colnames(SummarizedExperiment::colData(sce))),
         "`strat_by` must name at least one column of colData(sce)."
     )
     check_arg(
-        .is_number_in(size_train, 0, 1) && .is_number_in(size_cal, 0, 1),
-        "`size_train` and `size_cal` must be numbers in (0, 1)."
+        .is_number_in(size_test, 0, 1) && .is_number_in(size_train, 0, 1) &&
+        .is_number_in(size_cal, 0, 1),
+        "`size_test`, `size_train` and `size_cal` must be numbers in (0, 1)."
+    )
+    check_arg(
+        size_test + size_train + size_cal < 1,
+        "`size_test + size_train + size_cal` must be smaller than 1 ",
+        "(the other cells form the annotator set)."
     )
     colData_df <- as.data.frame(SummarizedExperiment::colData(sce)) |>
         dplyr::mutate(
             row = dplyr::row_number(),
             strata = interaction(!!!rlang::syms(strat_by))
-        )
-    split1 <- rsample::initial_split(colData_df,
-        prop = size_train,
-        strata = strata
     )
-    remaining <- rsample::training(split1)
-    test_idx <- rsample::testing(split1)$row
-
-    split2 <- rsample::initial_split(remaining,
-        prop = 1 - size_cal,
-        strata = strata
+    split0 <- .split_rows(colData_df, size_test)
+    split1 <- .split_rows(split0$rest, size_train / (1 - size_test))
+    split2 <- .split_rows(
+        split1$rest, size_cal / (1 - size_test - size_train)
     )
-    proper_idx <- rsample::training(split2)$row
-    cal_idx <- rsample::testing(split2)$row
-
-    train_set <- sce[, proper_idx]
-    cal_set <- sce[, cal_idx]
-    test_set <- sce[, test_idx]
-
-    return(list(
-        train = train_set,
-        cal = cal_set,
-        test = test_set
-    ))
+    list(
+        annot = sce[, split2$rest$row],
+        train = sce[, split1$kept$row],
+        cal = sce[, split2$kept$row],
+        test = sce[, split0$kept$row]
+    )
 }
+
+#' Stratified split of a data frame.
+#' @noRd
+.split_rows <- function(df, prop) {
+    s <- rsample::initial_split(df, prop = prop, strata = strata)
+    list(kept = rsample::training(s), rest = rsample::testing(s))
+}
+

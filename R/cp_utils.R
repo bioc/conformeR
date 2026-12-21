@@ -1,126 +1,103 @@
-#' Train a gene-specific classifier from LEMUR neighborhoods label
+#' Classifier features: predicted DE and LEMUR embedding
 #' @noRd
+.classifier_features <- function(pred_sce, gene_name) {
+    expr_de <- SummarizedExperiment::assay(pred_sce, "DE")[gene_name, ]
+    emb <- t(pred_sce$embedding)
+    colnames(emb) <- paste0("dim", seq_len(ncol(emb)))
+    X <- cbind(expr_de = as.numeric(expr_de), emb)
+    rownames(X) <- colnames(pred_sce)
+    X
+}
 
-train_classifier <- function(pred_train, nei_train, gene_name) {
+#' Folds stratified by class, so every fold contains both labels.
+#' @noRd
+.stratified_folds <- function(y, nfolds) {
+    foldid <- integer(length(y))
+    for (cl in unique(y)) {
+        i <- which(y == cl)
+        foldid[i] <- sample(rep_len(seq_len(nfolds), length(i)))
+        }
+    foldid
+}
+
+#' Train a gene-specific classifier of neighborhood membership
+#' Ridge-penalized logistic regression
+#' @noRd
+train_classifier <- function(pred_train, nei_train, gene_name, nfolds = 5,
+    min_class = 3) {
     idx <- which(nei_train$name == gene_name)
     check_arg(
-        length(idx) == 1L,
-        sprintf(
-            "Gene '%s' must appear exactly once in the training neighborhoods.",
-            gene_name
-        )
+    length(idx) == 1L,
+    sprintf(
+        "Gene '%s' must appear exactly once in the training neighborhoods.",
+        gene_name
     )
-    y <- as.factor(as.numeric(nei_train$neighborhood[[idx]]))
-    check_arg(
-        nlevels(y) == 2L,
-        sprintf(
-            paste0(
-                "The LEMUR training neighborhood of gene '%s' contains all ",
-                "or none of the training cells; a classifier cannot be trained."
-            ), gene_name
-        )
     )
-    expr_de <- SummarizedExperiment::assay(pred_train, "DE")[gene_name, ]
-    embedding <- t(pred_train$embedding)
-    colnames(embedding) <- paste0("dim", seq_len(ncol(embedding)))
-    X <- data.frame(
-        expr_de = expr_de,
-        embedding
+    y <- as.numeric(nei_train$neighborhood[[idx]])
+    n_minor <- min(sum(y == 1), sum(y == 0))
+    const_model <- list(fit = NULL, const = mean(y))
+    if (n_minor < min_class) return(const_model)
+
+    X <- .classifier_features(pred_train, gene_name)
+    k <- min(nfolds, n_minor)
+    fit <- tryCatch(
+        glmnet::cv.glmnet(
+            X, y,
+            family = "binomial", alpha = 0,
+            standardize = TRUE,
+            foldid = .stratified_folds(y, k)
+        ),
+        error = function(e) NULL
     )
-    pca <- stats::prcomp(X, scale. = TRUE)
-    var_expl <- cumsum(pca$sdev^2) / sum(pca$sdev^2)
-    k <- which(var_expl > 0.9)[1]
-    dat <- data.frame(
-        y = y,
-        pca$x[, seq_len(k)]
-    )
-    fit <- stats::glm(y ~ ., data = dat, family = "binomial")
-    list(
-        fit = fit,
-        pca = pca,
-        k = k
-    )
+    if (is.null(fit)) return(const_model)
+    list(fit = fit, const = NA_real_)
 }
 
 #' Predict neighborhood membership probability for new cells
 #' Uses the model fitted by `train_classifier`
 #' @noRd
-
 predict_classifier <- function(trained_classifier, pred_sce, gene_name) {
-    expr_de <- SummarizedExperiment::assay(pred_sce, "DE")[gene_name, ]
-    embedding <- t(pred_sce$embedding)
-    colnames(embedding) <- paste0("dim", seq_len(ncol(embedding)))
-    X_new <- data.frame(
-        expr_de = expr_de,
-        embedding
+    clf <- trained_classifier[[gene_name]]
+    check_arg(
+        !is.null(clf),
+        sprintf("No classifier was trained for gene '%s'.", gene_name)
     )
-    pca_scores <- stats::predict(
-        trained_classifier[[gene_name]]$pca,
-        newdata = X_new
-    )
-
-    dat_new <- data.frame(
-        pca_scores[, seq_len(trained_classifier[[gene_name]]$k), drop = FALSE]
-    )
-
-    pred <- stats::predict(
-        trained_classifier[[gene_name]]$fit,
-        newdata = dat_new,
-        type = "response"
-    )
-
-    data.frame(
-        pred = pred,
-        cell_id = colnames(pred_sce),
-        gene = gene_name
+    pred <- if (is.null(clf$fit)) {
+    rep(clf$const, ncol(pred_sce))
+        } else {
+    X_new <- .classifier_features(pred_sce, gene_name)
+    as.numeric(stats::predict(clf$fit, newx = X_new, s = clf$fit$lambda.min,
+    type = "response"))
+    }
+    data.frame(pred = unname(pred),cell_id = colnames(pred_sce),
+    gene = gene_name
     )
 }
 
-#' Store a UMAP of the current LEMUR embedding as a reduced dimension
+#' Train one classifier per gene
 #' @noRd
-.add_umap <- function(fit, name) {
-    SingleCellExperiment::reducedDim(fit, name) <- uwot::umap(t(fit$embedding))
-    fit
+.fit_classifiers <- function(pred_sce, nei, genes) {
+    stats::setNames(
+        lapply(genes, \(g) train_classifier(pred_sce, nei, g)), genes)
 }
 
-#' Fits LEMUR standard workflow to the data.
-#' Splits data for training, calibration and test sets.
-#' Finds LEMUR neighborhood for each subset.
-#' Returns the full fit, the contrast, the three subsets (`pred_*`) and their
-#' neighborhoods (`nei_*`).
+#' Predicted probabilities of all genes' classifiers (one data frame per gene)
 #' @noRd
+.predict_all <- function(models, pred_sce, genes) {
+    lapply(genes, \(g) predict_classifier(models, pred_sce, g))
+}
 
-lemur_wf <- function(sce, design_lemur, contrast_column, contrast_levels,
-    n_embedding, use_assay, test_fraction_lemur, cp_train_frac,
-    cp_cal_frac, verbose = TRUE) {
-    fit <- lemur::lemur(
-        sce,
-        design = design_lemur, n_embedding = n_embedding,
-        test_fraction = test_fraction_lemur, use_assay = use_assay,
-        verbose = verbose
-    ) |>
-        .add_umap("fit_umap") |>
-        lemur::align_harmony(verbose = verbose) |>
-        .add_umap("fit_al_umap")
-    contrast_expr <- .build_lemur_contrast(
-        fit, contrast_column, contrast_levels
-    )
-    fit <- rlang::inject(lemur::test_de(fit, contrast = !!contrast_expr))
-    covariates <- all.vars(design_lemur)
-    preds <- data_processing(
-        fit,
-        strat_by = covariates, size_train = cp_train_frac,
-        size_cal = cp_cal_frac
-    )[c("train", "cal", "test")]
-    neis <- lapply(preds, \(pred) lemur::find_de_neighborhoods(
-        pred,
-        group_by = glmGamPoi::vars(!!!rlang::syms(covariates)),
-        test_method = "edgeR", verbose = verbose
-    ))
-    c(
-        list(fit = fit, contrast = contrast_expr),
-        stats::setNames(preds, paste0("pred_", names(preds))),
-        stats::setNames(neis, paste0("nei_", names(neis)))
+#' Sample noisy neighborhood labels from predicted probabilities
+#'
+#' For each gene, the label of every cell is drawn from a Bernoulli
+#' distribution with the predicted membership probability.
+#' @noRd
+.sample_noisy_labels <- function(pred_proba, genes) {
+    tibble::tibble(
+        name = genes,
+        neighborhood = lapply(
+            pred_proba, \(d) stats::rbinom(nrow(d), 1, d$pred) == 1
+        )
     )
 }
 
@@ -132,32 +109,32 @@ lemur_wf <- function(sce, design_lemur, contrast_column, contrast_levels,
         dplyr::filter(name %in% genes) |>
         dplyr::mutate(
             neighborhood = purrr::map(neighborhood, \(x) cells %in% x)
-        )
+    )
 }
 
 #' Contrast parser for conformeR
 #' @noRd
 .build_lemur_contrast <- function(fit, column, levels = NULL) {
     col_data <- SummarizedExperiment::colData(fit)
-    if (!column %in% colnames(col_data)) {
-        stop(sprintf("'%s' is not a column of colData(sce).", column))
+        if (!column %in% colnames(col_data)) {
+            stop(sprintf("'%s' is not a column of colData(sce).", column))
     }
-    if (is.null(levels)) {
-        vals <- col_data[[column]]
-        lv <- if (is.factor(vals)) {
-            levels(vals)
-        } else {
-            sort(unique(as.character(vals)))
-        }
-        lv <- lv[!is.na(lv)]
-        if (length(lv) != 2) {
-            stop(sprintf(
-                "Column '%s' has %d levels (%s) - specify contrast_levels =
-                c(level_of_interest, reference_level) explicitly.",
-                column, length(lv), paste(lv, collapse = ", ")
-            ))
-        }
-        levels <- lv
+        if (is.null(levels)) {
+            vals <- col_data[[column]]
+            lv <- if (is.factor(vals)) {
+                levels(vals)
+            } else {
+                sort(unique(as.character(vals)))
+    }
+    lv <- lv[!is.na(lv)]
+    if (length(lv) != 2) {
+        stop(sprintf(
+            "Column '%s' has %d levels (%s) - specify contrast_levels =
+            c(level_of_interest, reference_level) explicitly.",
+            column, length(lv), paste(lv, collapse = ", ")
+        ))
+    }
+    levels <- lv
     }
     make_cond_call <- function(lvl) {
         args <- stats::setNames(list(lvl), column)
@@ -172,7 +149,6 @@ lemur_wf <- function(sce, design_lemur, contrast_column, contrast_levels,
 .conf_clustering_gene <- function(p_cal, p_test, gene, cells, n_cal, alpha) {
     s_cal <- 1 - pmax(p_cal, 1 - p_cal)
     k <- ceiling((n_cal + 1) * (1 - alpha))
-    ## calibration set too small for this alpha: trivial (full) sets
     q <- if (k > n_cal) Inf else sort(s_cal)[k]
     data.frame(
         gene = gene, cell = cells,
@@ -216,12 +192,12 @@ lemur_wf <- function(sce, design_lemur, contrast_column, contrast_levels,
         dplyr::summarise(res,
             dplyr::across(dplyr::all_of(cols), ~ list(cell[.x])),
             conf_quantile = mean(conf_quantile)
-        )
+    )
     } else {
         dplyr::summarise(
             res,
             dplyr::across(dplyr::all_of(cols), ~ list(cell[.x]))
-        )
+    )
     }
     dplyr::mutate(out, cp_alpha = alpha)
 }

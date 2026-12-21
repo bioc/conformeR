@@ -26,7 +26,7 @@ cells (default 30). Use \code{Inf} to never draw contours.}
 A single combined \code{ggplot}/\code{cowplot} object: the
 "Inside" panel row stacked above the "Outside" panel row, each row
 labeled accordingly, with one shared "Prediction set" legend (black =
-confident, set size 1; grey = ambiguous, set size 0 or 2) below the
+set size 1; grey = set size 0 or 2) below the
 combined grid.
 }
 \description{
@@ -37,10 +37,8 @@ LEMUR neighborhood (respectively outside it) are colored by their
 predicted differential expression. The conformal prediction sets are
 overlaid in two groups:
 \describe{
-\item{Confident cells (black)}{Prediction set of size 1 matching the row,
-i.e. confidently inside (or outside) the neighborhood.}
-\item{Ambiguous cells (grey)}{Prediction set of size 0 or 2: the
-assignment is uncertain at level \code{cp_alpha}. They are the same in
+\item{Black}{Prediction set of size 1 matching the row.}
+\item{Grey}{Prediction set of size 0 or 2. They are the same in
 both rows.}
 }
 A group is drawn as density contours when it has at least

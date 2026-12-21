@@ -73,6 +73,13 @@ survive resampling. `conformeR` turns that single assignment into a
 statement with a formal, finite-sample coverage guarantee.</p>
 </div>
 
+## Note on the example dataset
+The example dataset is deliberately small so that this vignette builds quickly. 
+Because the conformal procedures become more informative
+as the number of cells grows, the results shown here are mainly
+illustrative. We recommend running `conformeR` on larger datasets to
+obtain meaningful results.
+
 # Installation
 
 `conformeR` is distributed through [Bioconductor](https://bioconductor.org).
@@ -153,10 +160,23 @@ layers to a gene subset; LEMUR itself is still fit genome-wide.
 - `what` — which conformal procedure(s) to run: `"conf_selection"`,
 `"conf_clustering"`, or both.
 
-By default the data are split 50% training / 50% test, with the
-calibration set taking 25% of the training set (`cp_train_frac` and
-`cp_cal_frac` set these proportions). The split is stratified on the
-variables of `design_lemur`.
+The cells are split into four disjoint sets, stratified on the
+variables of `design_lemur`:
+
+- the test set (D4), a fraction `cp_test_frac` (default 50%) of all
+cells, on which the conformal results are reported;
+- the training set (D2), a fraction `cp_train_frac` (default 15%) of all
+cells;
+- the calibration set (D3), a fraction `cp_cal_frac` (default 15%) of all
+cells;
+- the annotator set (D1), made of all other cells (20% by default).
+
+`LEMUR` is fitted on D1 only, and D2, D3 and D4 are projected on this
+fit. For each gene, an annotator fitted on the `LEMUR` neighborhood of D1
+provides noisy neighborhood labels on D2 and D3. A classifier is trained
+on the noisy labels of D2 and calibrated on those of D3. Both annotators
+and classifiers are logistic regressions on the predicted differential
+expression and on principal components of the `LEMUR` embedding.
 
 Gene chunks are processed in parallel with the
 [BiocParallel](https://bioconductor.org/packages/BiocParallel) back-end
@@ -188,6 +208,7 @@ sce_res <- conformeR(
     contrast_column = "condition",
     genes_of_interest = pan_affect_genes$gene,
     what = c("conf_selection", "conf_clustering"),
+    n_embedding=10,
     cp_alpha = 0.05,
     BPPARAM = SerialParam(),
     verbose = TRUE
@@ -204,11 +225,11 @@ sce_res
 ```
 
 - `colData(sce_res)$conformeR_split` records whether each cell was used
-for conformal training (`"train"`), calibration (`"cal"`) or testing
-(`"test"`). Conformal results are reported for the test cells only.
+to fit `LEMUR` and the annotators (`"annot"`), for conformal training
+(`"train"`), calibration (`"cal"`) or testing (`"test"`). Conformal results 
+are reported for the test cells only.
 - `reducedDim(sce_res, "LEMUR")` holds the aligned LEMUR embedding, and
-`"LEMUR_UMAP"` / `"LEMUR_aligned_UMAP"` its UMAPs before and after
-Harmony alignment.
+`"LEMUR_aligned_UMAP"` its UMAP.
 - `altExp(sce_res, "conformeR")` has one row per gene of interest and one
 column per cell. Its assays contain the LEMUR predicted differential
 expression (`DE`), the LEMUR neighborhood membership

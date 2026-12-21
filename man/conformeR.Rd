@@ -13,8 +13,9 @@ conformeR(
   n_embedding = 60,
   use_assay = "logcounts",
   test_fraction_lemur = 0.2,
-  cp_train_frac = 0.5,
-  cp_cal_frac = 0.25,
+  cp_test_frac = 0.5,
+  cp_train_frac = 0.15,
+  cp_cal_frac = 0.15,
   cp_alpha = 0.05,
   genes_of_interest,
   what = c("conf_selection", "conf_clustering"),
@@ -41,18 +42,23 @@ the comparison used for differential-expression testing in LEMUR.}
 
 \item{use_assay}{Character string specifying the assay to use.}
 
-\item{test_fraction_lemur}{Fraction of cells used as the LEMUR test set.}
+\item{test_fraction_lemur}{Fraction of the annotator cells (D1) used as
+the LEMUR test set.}
 
-\item{cp_train_frac}{Fraction of cells used for conformal training (the
-remaining cells form the conformal test set).}
+\item{cp_test_frac}{Fraction of all cells forming the conformal test set
+(D4).}
 
-\item{cp_cal_frac}{Fraction of the training cells set aside for conformal
-calibration.}
+\item{cp_train_frac}{Fraction of all cells forming the training set of
+the classifiers (D2).}
+
+\item{cp_cal_frac}{Fraction of all cells forming the calibration set
+(D3). The other cells form the annotator set (D1) on which LEMUR is
+fitted, so \code{cp_test_frac + cp_train_frac + cp_cal_frac} must be
+smaller than 1.}
 
 \item{cp_alpha}{Error level of the conformal procedures, in (0, 1): target
 false discovery rate for conformal selection and miscoverage level for
-conformal clustering (target coverage \eqn{1 - \alpha}{1 - cp_alpha}).
-See the section \emph{Interpretation of \code{cp_alpha}}.}
+conformal clustering (target coverage \eqn{1 - \alpha}{1 - cp_alpha}).}
 
 \item{genes_of_interest}{Character vector containing the names of genes
 to include in the conformal analysis. They need to correspond to the
@@ -66,8 +72,7 @@ row names of \code{sce}.}
 object
 specifying the parallel back-end used to process the gene chunks.
 Defaults to
-\code{\link[BiocParallel:SerialParam-class]{SerialParam}()}. Use, e.g.,
-\code{MulticoreParam()} on Linux/macOS or \code{SnowParam()} on Windows.}
+\code{\link[BiocParallel:SerialParam-class]{SerialParam}()}.}
 
 \item{verbose}{Logical indicating whether to display progress information.}
 }
@@ -77,13 +82,13 @@ The input \code{SingleCellExperiment} with its original assays,
 with:
 \describe{
 \item{\code{colData(sce)$conformeR_split}}{Factor with levels
-\code{"train"}, \code{"cal"} and \code{"test"} giving the set each cell
-was assigned to. Conformal results are only defined for test cells.}
+\code{"annot"}, \code{"train"}, \code{"cal"} and \code{"test"} giving
+the set each cell was assigned to (D1 to D4). Conformal results are only
+defined for test cells.}
 \item{\code{reducedDim(sce, "LEMUR")}}{The aligned LEMUR embedding
 (cells x \code{n_embedding}).}
-\item{\code{reducedDim(sce, "LEMUR_UMAP")}, \code{reducedDim(sce,
-"LEMUR_aligned_UMAP")}}{UMAPs of the LEMUR embedding before and after
-Harmony alignment.}
+\item{\code{reducedDim(sce, "LEMUR_aligned_UMAP")}}{UMAP of the LEMUR
+embedding after Harmony alignment.}
 \item{\code{altExp(sce, "conformeR")}}{A \code{SingleCellExperiment}
 with one row per gene of interest and the same columns as \code{sce}.
 Its assays are:
@@ -93,20 +98,17 @@ for every cell.}
 \item{\code{lemur_neighborhood}}{Logical, \code{TRUE} if the test cell
 belongs to the LEMUR differential-expression neighborhood of the gene.}
 \item{\code{conf_selection}}{Logical, \code{TRUE} if the test cell is
-selected by conformal selection, i.e. confidently belongs to the
-neighborhood at FDR level \code{cp_alpha} (only if
+selected by conformal selection (only if
 \code{"conf_selection"} is in \code{what}).}
 \item{\code{conf_clustering_inside}, \code{conf_clustering_outside}}{
 Logical, \code{TRUE} if the label "inside the neighborhood"
 (respectively "outside") belongs to the conformal prediction set of the
 test cell (only if \code{"conf_clustering"} is in \code{what}).}
 \item{\code{conf_set_size}}{Integer in \{0, 1, 2\}, the size of the
-conformal clustering prediction set. Size 1 means an unambiguous
-assignment; sizes 0 and 2 mean the assignment is ambiguous at level
-\code{cp_alpha}.}
+conformal clustering prediction set.}
 }
-All logical and set-size assays are \code{NA} for training and
-calibration cells. The \code{rowData} contains the LEMUR neighborhood
+All logical and set-size assays are \code{NA} for annotator, training
+and calibration cells. The \code{rowData} contains the LEMUR neighborhood
 statistics of the test set (prefixed with \code{lemur_}), the number of
 cells in the LEMUR neighborhood (\code{n_lemur_neighborhood}), the number
 of conformally selected cells (\code{n_conf_selection}), the score
@@ -115,44 +117,16 @@ quantile of conformal clustering (\code{conf_quantile}) and
 \item{\code{metadata(sce)$conformeR}}{A list with the analysis
 parameters, the contrast and the number of cells in each split.}
 }
-Because all results are stored in the object, they stay synchronized when
-the object is subset.
 }
 \description{
 Runs a LEMUR analysis, identifies differential-expression neighborhoods,
 and applies conformal procedures to a set of genes of interest.
-The data are split into training, calibration, and test sets based on the
-covariates specified in the LEMUR design formula. The results are added
-to the input \code{SingleCellExperiment}, which is returned with its
-original data and annotations preserved.
+The cells are split into annotator, training, calibration and test sets,
+stratified on the covariates of the LEMUR design formula. LEMUR is fitted
+on the annotator set and the other sets are projected on this fit. The
+results are added to the input \code{SingleCellExperiment}, which is
+returned with its original data and annotations preserved.
 }
-\details{
-The conformal procedures are applied to a subset of genes of
-interest. Genes are processed in chunks of five, which are distributed
-over the workers of \code{BPPARAM}.
-}
-\section{Interpretation of \code{cp_alpha}}{
-
-\code{cp_alpha} is an error level, not a coverage level: the target
-coverage is \eqn{1 - \alpha}{1 - cp_alpha}.
-\describe{
-\item{Conformal selection}{\code{cp_alpha} is the target false discovery
-rate (FDR). Conformal p-values are computed for every test cell and the
-Benjamini-Hochberg procedure is applied at level \code{cp_alpha}. The
-expected proportion of selected cells that do not truly belong to the
-LEMUR neighborhood is at most \code{cp_alpha}. With
-\code{cp_alpha = 0.05}, at most 5 percent of the selected cells are
-expected to be false inclusions.}
-\item{Conformal clustering}{\code{cp_alpha} is the miscoverage level of
-the prediction sets. For a new cell, the prediction set (inside and/or
-outside the neighborhood) contains the true neighborhood label with
-probability at least \eqn{1 - \alpha}{1 - cp_alpha} (marginal coverage).
-With \code{cp_alpha = 0.05}, the prediction sets have 95 percent coverage.}
-}
-Smaller values of \code{cp_alpha} give more conservative results: fewer
-selected cells and larger (more often ambiguous) prediction sets.
-}
-
 \examples{
 data("sce_reduced")
 sce_conformer <- conformeR(sce_reduced,

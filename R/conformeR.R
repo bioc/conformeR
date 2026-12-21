@@ -3,34 +3,11 @@
 #'
 #' Runs a LEMUR analysis, identifies differential-expression neighborhoods,
 #' and applies conformal procedures to a set of genes of interest.
-#' The data are split into training, calibration, and test sets based on the
-#' covariates specified in the LEMUR design formula. The results are added
-#' to the input \code{SingleCellExperiment}, which is returned with its
-#' original data and annotations preserved.
-#'
-#' The conformal procedures are applied to a subset of genes of
-#' interest. Genes are processed in chunks of five, which are distributed
-#' over the workers of \code{BPPARAM}.
-#'
-#' @section Interpretation of \code{cp_alpha}:
-#' \code{cp_alpha} is an error level, not a coverage level: the target
-#' coverage is \eqn{1 - \alpha}{1 - cp_alpha}.
-#' \describe{
-#' \item{Conformal selection}{\code{cp_alpha} is the target false discovery
-#' rate (FDR). Conformal p-values are computed for every test cell and the
-#' Benjamini-Hochberg procedure is applied at level \code{cp_alpha}. The
-#' expected proportion of selected cells that do not truly belong to the
-#' LEMUR neighborhood is at most \code{cp_alpha}. With
-#' \code{cp_alpha = 0.05}, at most 5 percent of the selected cells are
-#' expected to be false inclusions.}
-#' \item{Conformal clustering}{\code{cp_alpha} is the miscoverage level of
-#' the prediction sets. For a new cell, the prediction set (inside and/or
-#' outside the neighborhood) contains the true neighborhood label with
-#' probability at least \eqn{1 - \alpha}{1 - cp_alpha} (marginal coverage).
-#' With \code{cp_alpha = 0.05}, the prediction sets have 95 percent coverage.}
-#' }
-#' Smaller values of \code{cp_alpha} give more conservative results: fewer
-#' selected cells and larger (more often ambiguous) prediction sets.
+#' The cells are split into annotator, training, calibration and test sets,
+#' stratified on the covariates of the LEMUR design formula. LEMUR is fitted
+#' on the annotator set and the other sets are projected on this fit. The
+#' results are added to the input \code{SingleCellExperiment}, which is
+#' returned with its original data and annotations preserved.
 #'
 #' @param sce A \code{SingleCellExperiment} object containing the single-cell
 #' expression data. It must have unique, non-missing row and column names.
@@ -44,15 +21,19 @@
 #' \code{contrast_column} has more than two levels.
 #' @param n_embedding Number of dimensions in the LEMUR embedding.
 #' @param use_assay Character string specifying the assay to use.
-#' @param test_fraction_lemur Fraction of cells used as the LEMUR test set.
-#' @param cp_train_frac Fraction of cells used for conformal training (the
-#' remaining cells form the conformal test set).
-#' @param cp_cal_frac Fraction of the training cells set aside for conformal
-#' calibration.
+#' @param test_fraction_lemur Fraction of the annotator cells (D1) used as
+#' the LEMUR test set.
+#' @param cp_test_frac Fraction of all cells forming the conformal test set
+#' (D4).
+#' @param cp_train_frac Fraction of all cells forming the training set of
+#' the classifiers (D2).
+#' @param cp_cal_frac Fraction of all cells forming the calibration set
+#' (D3). The other cells form the annotator set (D1) on which LEMUR is
+#' fitted, so \code{cp_test_frac + cp_train_frac + cp_cal_frac} must be
+#' smaller than 1.
 #' @param cp_alpha Error level of the conformal procedures, in (0, 1): target
 #' false discovery rate for conformal selection and miscoverage level for
 #' conformal clustering (target coverage \eqn{1 - \alpha}{1 - cp_alpha}).
-#' See the section \emph{Interpretation of \code{cp_alpha}}.
 #' @param genes_of_interest Character vector containing the names of genes
 #' to include in the conformal analysis. They need to correspond to the
 #' row names of \code{sce}.
@@ -63,8 +44,7 @@
 #' object
 #' specifying the parallel back-end used to process the gene chunks.
 #' Defaults to
-#' \code{\link[BiocParallel:SerialParam-class]{SerialParam}()}. Use, e.g.,
-#' \code{MulticoreParam()} on Linux/macOS or \code{SnowParam()} on Windows.
+#' \code{\link[BiocParallel:SerialParam-class]{SerialParam}()}.
 #' @param verbose Logical indicating whether to display progress information.
 #'
 #' @return The input \code{SingleCellExperiment} with its original assays,
@@ -72,13 +52,13 @@
 #' with:
 #' \describe{
 #' \item{\code{colData(sce)$conformeR_split}}{Factor with levels
-#' \code{"train"}, \code{"cal"} and \code{"test"} giving the set each cell
-#' was assigned to. Conformal results are only defined for test cells.}
+#' \code{"annot"}, \code{"train"}, \code{"cal"} and \code{"test"} giving
+#' the set each cell was assigned to (D1 to D4). Conformal results are only
+#' defined for test cells.}
 #' \item{\code{reducedDim(sce, "LEMUR")}}{The aligned LEMUR embedding
 #' (cells x \code{n_embedding}).}
-#' \item{\code{reducedDim(sce, "LEMUR_UMAP")}, \code{reducedDim(sce,
-#' "LEMUR_aligned_UMAP")}}{UMAPs of the LEMUR embedding before and after
-#' Harmony alignment.}
+#' \item{\code{reducedDim(sce, "LEMUR_aligned_UMAP")}}{UMAP of the LEMUR
+#' embedding after Harmony alignment.}
 #' \item{\code{altExp(sce, "conformeR")}}{A \code{SingleCellExperiment}
 #' with one row per gene of interest and the same columns as \code{sce}.
 #' Its assays are:
@@ -88,20 +68,17 @@
 #' \item{\code{lemur_neighborhood}}{Logical, \code{TRUE} if the test cell
 #' belongs to the LEMUR differential-expression neighborhood of the gene.}
 #' \item{\code{conf_selection}}{Logical, \code{TRUE} if the test cell is
-#' selected by conformal selection, i.e. confidently belongs to the
-#' neighborhood at FDR level \code{cp_alpha} (only if
+#' selected by conformal selection (only if
 #' \code{"conf_selection"} is in \code{what}).}
 #' \item{\code{conf_clustering_inside}, \code{conf_clustering_outside}}{
 #' Logical, \code{TRUE} if the label "inside the neighborhood"
 #' (respectively "outside") belongs to the conformal prediction set of the
 #' test cell (only if \code{"conf_clustering"} is in \code{what}).}
 #' \item{\code{conf_set_size}}{Integer in \{0, 1, 2\}, the size of the
-#' conformal clustering prediction set. Size 1 means an unambiguous
-#' assignment; sizes 0 and 2 mean the assignment is ambiguous at level
-#' \code{cp_alpha}.}
+#' conformal clustering prediction set.}
 #' }
-#' All logical and set-size assays are \code{NA} for training and
-#' calibration cells. The \code{rowData} contains the LEMUR neighborhood
+#' All logical and set-size assays are \code{NA} for annotator, training
+#' and calibration cells. The \code{rowData} contains the LEMUR neighborhood
 #' statistics of the test set (prefixed with \code{lemur_}), the number of
 #' cells in the LEMUR neighborhood (\code{n_lemur_neighborhood}), the number
 #' of conformally selected cells (\code{n_conf_selection}), the score
@@ -110,8 +87,6 @@
 #' \item{\code{metadata(sce)$conformeR}}{A list with the analysis
 #' parameters, the contrast and the number of cells in each split.}
 #' }
-#' Because all results are stored in the object, they stay synchronized when
-#' the object is subset.
 #'
 #' @seealso \code{\link{plotter_conformal_selection}},
 #' \code{\link{plotter_conformal_clustering}}, \code{\link[lemur]{lemur}}
@@ -140,60 +115,69 @@
 #' ), na.rm = TRUE)
 #'
 #' @export
-
 conformeR <- function(
     sce, design_lemur = ~1, contrast_column, contrast_levels = NULL,
     n_embedding = 60, use_assay = "logcounts", test_fraction_lemur = 0.2,
-    cp_train_frac = 0.5, cp_cal_frac = 0.25, cp_alpha = 0.05,
-    genes_of_interest, what = c("conf_selection", "conf_clustering"),
+    cp_test_frac = 0.5, cp_train_frac = 0.15, cp_cal_frac = 0.15,
+    cp_alpha = 0.05, genes_of_interest,
+    what = c("conf_selection", "conf_clustering"),
     BPPARAM = BiocParallel::SerialParam(), verbose = TRUE
 ) {
     .check_conformeR_args(
-    sce, design_lemur, contrast_column, contrast_levels, n_embedding,
-    use_assay, test_fraction_lemur, cp_train_frac, cp_cal_frac,
-    cp_alpha, genes_of_interest, what, BPPARAM, verbose
+        sce, design_lemur, contrast_column, contrast_levels, n_embedding,
+        use_assay, test_fraction_lemur, cp_test_frac, cp_train_frac,
+        cp_cal_frac, cp_alpha, genes_of_interest, what, BPPARAM, verbose
     )
     genes_of_interest <- unique(genes_of_interest)
     out <- lemur_wf(
-    sce, design_lemur, contrast_column, contrast_levels, n_embedding,
-    use_assay, test_fraction_lemur, cp_train_frac, cp_cal_frac,
-    verbose = verbose
+        sce, design_lemur, contrast_column, contrast_levels, n_embedding,
+        use_assay, test_fraction_lemur, cp_test_frac, cp_train_frac,
+        cp_cal_frac, verbose = verbose
     )
     .check_calibration_size(ncol(out$pred_cal), cp_alpha, what)
-    chunks <- split(
-    genes_of_interest, ceiling(seq_along(genes_of_interest) / 5))
-    chunk_inputs <- lapply(chunks, \(genes) list(
-    pred_train = out$pred_train[genes, ],
-    pred_cal = out$pred_cal[genes, ],
-    pred_test = out$pred_test[genes, ],
-    nei_train = .nei_as_logical(out$nei_train, genes, colnames(out$pred_train)),
-    nei_cal = .nei_as_logical(out$nei_cal, genes, colnames(out$pred_cal))
-    ))
     if (verbose) {
-        message(
-            "Running conformal procedures on ", length(genes_of_interest),
-            " gene(s)."
-        )
+    message(
+        "Running conformal procedures on ", length(genes_of_interest),
+        " gene(s)."
+    )
     }
     chunk_results <- BiocParallel::bplapply(
-    chunk_inputs, .run_conformal_chunk,
-    what = what, alpha = cp_alpha, BPPARAM = BPPARAM)
-    conf_results <- dplyr::bind_rows(chunk_results)
+        .make_chunk_inputs(out, genes_of_interest), .run_conformal_chunk,
+        what = what, alpha = cp_alpha, BPPARAM = BPPARAM
+    )
     params <- list(
-    design_lemur = design_lemur, contrast_column = contrast_column,
-    contrast = out$contrast, n_embedding = n_embedding,
-    use_assay = use_assay, test_fraction_lemur = test_fraction_lemur,
-    cp_train_frac = cp_train_frac, cp_cal_frac = cp_cal_frac,
-    cp_alpha = cp_alpha, what = what,
-    genes_of_interest = genes_of_interest)
-    .build_conformer_sce(sce, out, conf_results, genes_of_interest, params)
+        design_lemur = design_lemur, contrast_column = contrast_column,
+        contrast = out$contrast, n_embedding = n_embedding,
+        use_assay = use_assay, test_fraction_lemur = test_fraction_lemur,
+        cp_test_frac = cp_test_frac, cp_train_frac = cp_train_frac,
+        cp_cal_frac = cp_cal_frac, cp_alpha = cp_alpha, what = what,
+        genes_of_interest = genes_of_interest
+    )
+    .build_conformer_sce(
+        sce, out, dplyr::bind_rows(chunk_results), genes_of_interest, params
+    )
+}
+
+#' Inputs of the parallel workers: the four sets restricted to a chunk of
+#' genes and the annotator neighborhoods encoded as logical vectors
+#' @noRd
+.make_chunk_inputs <- function(out, genes, chunk_size = 5) {
+    chunks <- split(genes, ceiling(seq_along(genes) / chunk_size))
+    annot_cells <- colnames(out$pred_annot)
+    lapply(chunks, \(g) list(
+        pred_annot = out$pred_annot[g, ],
+        pred_train = out$pred_train[g, ],
+        pred_cal = out$pred_cal[g, ],
+        pred_test = out$pred_test[g, ],
+        nei_annot = .nei_as_logical(out$nei_annot, g, annot_cells)
+    ))
 }
 
 #' Run the conformal procedures on one chunk of genes (parallel worker)
 #' @noRd
 .run_conformal_chunk <- function(x, what, alpha) {
     conformal_lemur(
-        x$pred_train, x$pred_cal, x$pred_test, x$nei_train, x$nei_cal,
+        x$pred_annot, x$pred_train, x$pred_cal, x$pred_test, x$nei_annot,
         what = what, alpha = alpha, return_cq = TRUE
     )
 }

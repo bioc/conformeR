@@ -32,7 +32,7 @@
     if (!is.null(assays$conf_selection)) {
         rd$n_conf_selection <- unname(
             rowSums(assays$conf_selection, na.rm = TRUE)
-        )
+    )
     }
     if ("conf_quantile" %in% names(conf)) {
         rd$conf_quantile <- conf$conf_quantile[match(genes, conf$gene)]
@@ -41,34 +41,33 @@
     rd
 }
 
-#' Add the train/cal/test split of the cells to colData(sce)
+#' Add the annot/train/cal/test split of the cells to colData(sce)
 #' @noRd
 .add_conformer_split <- function(sce, out) {
     cells <- colnames(sce)
     split <- stats::setNames(rep(NA_character_, length(cells)), cells)
+    split[colnames(out$pred_annot)] <- "annot"
     split[colnames(out$pred_train)] <- "train"
     split[colnames(out$pred_cal)] <- "cal"
     split[colnames(out$pred_test)] <- "test"
     sce$conformeR_split <- factor(
         unname(split),
-        levels = c("train", "cal", "test")
+        levels = c("annot", "train", "cal", "test")
     )
     sce
 }
 
-#' Add the LEMUR embedding and its UMAPs as reduced dimensions of `sce`
+#' Add the LEMUR embedding and its UMAP as reduced dimensions of `sce`
+#'
+#' `fit` is the SingleCellExperiment over all cells built by
+#' `.combine_lemur_preds()`.
 #' @noRd
 .add_lemur_dims <- function(sce, fit) {
     cells <- colnames(sce)
-    rd <- function(m) {
-        rownames(m) <- colnames(fit)
-        m[cells, , drop = FALSE]
+    for (nm in c("LEMUR", "LEMUR_aligned_UMAP")) {
+        m <- SingleCellExperiment::reducedDim(fit, nm)
+        SingleCellExperiment::reducedDim(sce, nm) <- m[cells, , drop = FALSE]
     }
-    SingleCellExperiment::reducedDim(sce, "LEMUR") <- rd(t(fit$embedding))
-    SingleCellExperiment::reducedDim(sce, "LEMUR_UMAP") <-
-        rd(SingleCellExperiment::reducedDim(fit, "fit_umap"))
-    SingleCellExperiment::reducedDim(sce, "LEMUR_aligned_UMAP") <-
-        rd(SingleCellExperiment::reducedDim(fit, "fit_al_umap"))
     sce
 }
 
@@ -90,18 +89,18 @@
     if ("inside_cs" %in% names(conf)) {
         assays$conf_selection <- .sets_to_logical(
             as_sets("inside_cs"), genes, cells, test_cells
-        )
+    )
     }
     if (all(c("inside_cc", "outside_cc") %in% names(conf))) {
-        assays$conf_clustering_inside <- .sets_to_logical(
-            as_sets("inside_cc"), genes, cells, test_cells
-        )
-        assays$conf_clustering_outside <- .sets_to_logical(
-            as_sets("outside_cc"), genes, cells, test_cells
-        )
-        size <- assays$conf_clustering_inside + assays$conf_clustering_outside
-        storage.mode(size) <- "integer"
-        assays$conf_set_size <- size
+    assays$conf_clustering_inside <- .sets_to_logical(
+        as_sets("inside_cc"), genes, cells, test_cells
+    )
+    assays$conf_clustering_outside <- .sets_to_logical(
+        as_sets("outside_cc"), genes, cells, test_cells
+    )
+    size <- assays$conf_clustering_inside + assays$conf_clustering_outside
+    storage.mode(size) <- "integer"
+    assays$conf_set_size <- size
     }
     assays
 }
@@ -121,10 +120,10 @@
     sce <- .add_lemur_dims(sce, out$fit)
     assays <- .conformer_assays(out, conf, genes, cells)
     ae <- SingleCellExperiment::SingleCellExperiment(
-        assays = assays,
-        rowData = .conformer_rowdata(
-            out$nei_test, conf, genes, assays, params$cp_alpha
-        )
+    assays = assays,
+    rowData = .conformer_rowdata(
+        out$nei_test, conf, genes, assays, params$cp_alpha
+    )
     )
     if ("conformeR" %in% SingleCellExperiment::altExpNames(sce)) {
         warning("Overwriting existing altExp \"conformeR\".", call. = FALSE)

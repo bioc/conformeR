@@ -144,18 +144,27 @@
 .gene_panels <- function(data, umap_fit, in_nei, alpha_fun, extra) {
     dplyr::group_by(data, gene) |>
     dplyr::group_map(\(d, key) {
-    abs_max <- max(abs(stats::quantile(d$de, c(0.95, 0.05))))
-    d$gene <- key[[1]][1]
-    p <- ggplot2::ggplot(d, ggplot2::aes(x = umap[, 1],y = umap[, 2])) +
-    ggplot2::geom_point(data = dplyr::filter(d, neighborhood == .env$in_nei),
-    ggplot2::aes(color = de, alpha = alpha_fun(de, abs_max)), size = 0.5) +
-    ggplot2::scale_alpha_identity() +
-    .scale_color_de_gradient(abs_max, mid_width = 0.2, name = "") +
-    ggnewscale::new_scale_color() +
-    ggplot2::facet_grid(cols = ggplot2::vars(gene)) +
-    extra(d)
-    .add_lemur_axes(p, umap_fit) + .conformal_plot_theme()
-    })
+        abs_max <- max(abs(stats::quantile(d$de, c(0.95, 0.05))))
+        d$gene <- key[[1]][1]
+
+        p <- ggplot2::ggplot(d, ggplot2::aes(x = umap[, 1], y = umap[, 2])) +
+        scattermore::geom_scattermore(
+            data = dplyr::filter(d, neighborhood == .env$in_nei),
+            mapping = ggplot2::aes(
+            color = de,
+            alpha = alpha_fun(de, abs_max)
+            ),
+            pointsize = 3,
+            pixels = c(1024, 1024)
+            ) +
+        ggplot2::scale_alpha_identity() +
+        .scale_color_de_gradient(abs_max, mid_width = 0.2, name = "") +
+        ggnewscale::new_scale_color() +
+        ggplot2::facet_grid(cols = ggplot2::vars(gene)) +
+        extra(d)
+
+        .add_lemur_axes(p, umap_fit) + .conformal_plot_theme()
+        })
 }
 
 #' Panels get-together
