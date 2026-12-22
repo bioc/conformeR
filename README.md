@@ -45,4 +45,6 @@ vignette("conformeR")
 
 ## Paper
 
-Stay tuned!
+The package `conformeR` implements the conformal inference methods of
+[Conformal Inference of a Cell Population with Data-Derived Labels](https://arxiv.org/abs/2612.33341)
+for [lemur](https://bioconductor.org/packages/lemur).
